@@ -1,69 +1,143 @@
 "use client";
 
-import { useState } from "react";
-import { Search, Plus, Home, Calendar, CheckCircle2, X } from "lucide-react";
+import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
-import { db } from "@/lib/firebase/config";
+import {
+  Plus,
+  Home,
+  Calendar,
+  X,
+  Phone,
+  LogOut,
+  ChevronRight,
+  ChevronLeft,
+  CheckCircle2,
+  Clock,
+  ClipboardList,
+} from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collection, getDocs, query, orderBy, doc, updateDoc } from "firebase/firestore";
 
-const fetchBoardedCats = async () => {
-  const bookingsSnap = await getDocs(query(collection(db, "hotel_bookings"), orderBy("createdAt", "desc")));
-  const petsSnap = await getDocs(collection(db, "pets"));
-  const ownersSnap = await getDocs(collection(db, "owners"));
+import { db } from "@/lib/firebase/config";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { SearchBar } from "@/components/ui/SearchBar";
+import { StatCard } from "@/components/ui/StatCard";
+import { fetchCoreDirectory, QUERY_KEYS } from "@/lib/queries";
 
-  const petsList = petsSnap.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) } as any));
-  const ownersList = ownersSnap.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) } as any));
+const fetchRawBookings = async () => {
+  const snap = await getDocs(query(collection(db, "hotel_bookings"), orderBy("createdAt", "desc")));
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
+};
 
-  return bookingsSnap.docs.map(doc => {
-    const data = doc.data() as any;
-    const pet = petsList.find((p: any) => p.id === data.petId);
-    const owner = ownersList.find((o: any) => o.id === pet?.ownerId);
-    
-    return {
-      id: doc.id,
-      petName: pet ? `${pet.name}` : "ไม่ทราบชื่อสัตว์",
-      owner: owner?.name || "ไม่ทราบชื่อเจ้าของ",
-      room: data.roomNumber || "-",
-      checkIn: data.checkIn || "-",
-      checkOut: data.checkOut || "-",
-      status: data.status || "เช็คอินแล้ว"
-    };
-  });
+const getLocalDate = () => {
+  const now = new Date();
+  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+  return now.toISOString().split("T")[0];
+};
+
+const calculateDays = (inDate: string, outDate: string) => {
+  if (!inDate || !outDate || inDate === "-" || outDate === "-") return 0;
+  const d1 = new Date(inDate);
+  const d2 = new Date(outDate);
+  if (isNaN(d1.getTime()) || isNaN(d2.getTime())) return 0;
+  const diff = (d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24);
+  return Math.max(1, Math.ceil(diff));
 };
 
 export default function HotelPage() {
+  const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("เช็คอินแล้ว");
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
-
-  const getLocalDate = () => {
-    const now = new Date();
-    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-    return now.toISOString().split("T")[0];
-  };
-
   const [checkoutModalData, setCheckoutModalData] = useState<any>(null);
   const [totalCost, setTotalCost] = useState("");
   const [actualCheckOut, setActualCheckOut] = useState(getLocalDate());
-  
-  const { data: cats, isLoading, refetch } = useQuery({
-    queryKey: ["hotelCats"],
-    queryFn: fetchBoardedCats,
+  const [itemsPerPage, setItemsPerPage] = useState(20);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const todayStr = useMemo(() => getLocalDate(), []);
+
+  const { data: directory } = useQuery({
+    queryKey: QUERY_KEYS.coreDirectory,
+    queryFn: fetchCoreDirectory,
   });
 
-  const filteredCats = cats?.filter(cat => 
-    cat.petName.includes(searchQuery) || 
-    cat.owner.includes(searchQuery) ||
-    cat.room.includes(searchQuery)
+  const { data: rawBookings, isLoading, refetch } = useQuery({
+    queryKey: ["hotelCats"],
+    queryFn: fetchRawBookings,
+  });
+
+  const cats = useMemo(() => {
+    if (!rawBookings) return [];
+    return rawBookings.map((data: any) => {
+      const pet = directory?.petsMap.get(data.petId);
+      const owner = pet ? directory?.ownersMap.get(pet.ownerId) : undefined;
+      const checkIn = data.checkIn || "-";
+      const checkOut = data.checkOut || "-";
+      const actualOut = data.actualCheckOut || null;
+      const days = calculateDays(checkIn, actualOut || checkOut);
+
+      return {
+        id: data.id,
+        petName: pet?.name || "ไม่ทราบชื่อสัตว์",
+        petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
+        owner: owner?.name || "ไม่ทราบชื่อเจ้าของ",
+        ownerPhone: owner?.phone || "",
+        ownerId: owner?.id || null,
+        room: data.roomNumber || "-",
+        checkIn,
+        checkOut,
+        actualCheckOut: actualOut,
+        days,
+        totalCost: data.totalCost || null,
+        status: data.status || "เช็คอินแล้ว",
+        isDueToday: (data.status || "เช็คอินแล้ว") === "เช็คอินแล้ว" && checkOut === todayStr,
+      };
+    });
+  }, [rawBookings, directory, todayStr]);
+
+  const stats = useMemo(() => {
+    let checkedIn = 0;
+    let dueToday = 0;
+    let checkedOut = 0;
+    for (const c of cats) {
+      if (c.status === "เช็คอินแล้ว") checkedIn++;
+      else checkedOut++;
+      if (c.isDueToday) dueToday++;
+    }
+    return { checkedIn, dueToday, checkedOut, total: cats.length };
+  }, [cats]);
+
+  const filteredCats = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return cats.filter((cat) => {
+      if (statusFilter !== "ทั้งหมด" && cat.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        cat.petName.toLowerCase().includes(q) ||
+        cat.owner.toLowerCase().includes(q) ||
+        cat.ownerPhone.toLowerCase().includes(q) ||
+        cat.room.toLowerCase().includes(q)
+      );
+    });
+  }, [cats, searchQuery, statusFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter, itemsPerPage]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredCats.length / itemsPerPage));
+  const paginated = filteredCats.slice(
+    (currentPage - 1) * itemsPerPage,
+    currentPage * itemsPerPage
   );
 
   const handleUpdateStatus = async (id: string, newStatus: string) => {
     try {
       setOpenDropdownId(null);
-      await updateDoc(doc(db, "hotel_bookings", id), {
-        status: newStatus
-      });
+      await updateDoc(doc(db, "hotel_bookings", id), { status: newStatus });
       refetch();
+      queryClient.invalidateQueries({ queryKey: ["dashboard-operational"] });
     } catch (error) {
       console.error(error);
       alert("เกิดข้อผิดพลาดในการอัปเดตสถานะ");
@@ -75,187 +149,429 @@ export default function HotelPage() {
     try {
       await updateDoc(doc(db, "hotel_bookings", checkoutModalData.id), {
         status: "เช็คเอาท์แล้ว",
-        actualCheckOut: actualCheckOut,
-        totalCost: totalCost || "0"
+        actualCheckOut,
+        totalCost: totalCost || "0",
       });
       setCheckoutModalData(null);
       setTotalCost("");
       setActualCheckOut(getLocalDate());
       refetch();
+      queryClient.invalidateQueries({ queryKey: ["dashboard-operational"] });
     } catch (error) {
       console.error(error);
       alert("เกิดข้อผิดพลาดในการบันทึก Check-out");
     }
   };
 
-  const calculateDays = (inDate: string, outDate: string) => {
-    if (!inDate || !outDate || inDate === "-" || outDate === "-") return 0;
-    const d1 = new Date(inDate);
-    const d2 = new Date(outDate);
-    const diff = (d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24);
-    return Math.max(1, Math.ceil(diff)); // At least 1 day
-  };
-
   return (
-    <div className="flex flex-col min-h-screen bg-gray-50 pb-20">
-      
-      {/* Top App Bar */}
-      <div className="bg-white px-4 py-4 shadow-sm sticky top-0 z-30 space-y-4">
-        <div className="flex items-center justify-between">
-          <h1 className="text-xl font-bold text-gray-900">โรงแรมแมว (Cat Hotel)</h1>
-          <Link 
+    <div className="min-h-screen bg-slate-50">
+      <PageHeader
+        title="โรงแรมแมว (Cat Hotel)"
+        subtitle="จัดการห้องพัก การเช็คอิน–เช็คเอาท์ และข้อมูลติดต่อเจ้าของ"
+        actions={
+          <Link
             href="/hotel/new"
-            className="flex items-center justify-center w-10 h-10 bg-orange-50 text-orange-600 rounded-full hover:bg-orange-100 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-xl shadow-sm transition-colors"
           >
-            <Plus size={20} strokeWidth={2.5} />
+            <Plus size={16} />
+            <span>รับเข้าพักใหม่</span>
           </Link>
-        </div>
-
-        {/* Search Bar */}
-        <div className="relative">
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-            <Search size={18} className="text-gray-400" />
-          </div>
-          <input
-            type="text"
-            className="block w-full pl-10 pr-3 py-2.5 border border-gray-200 rounded-xl leading-5 bg-gray-50 text-gray-900 placeholder-gray-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-orange-500 transition-colors sm:text-sm"
-            placeholder="ค้นหาชื่อแมว, เจ้าของ หรือห้องพัก..."
+        }
+      >
+        <div className="flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between">
+          <SearchBar
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={setSearchQuery}
+            placeholder="ค้นหาชื่อแมว, เจ้าของ, เบอร์โทร หรือหมายเลขห้อง..."
+            className="flex-1 max-w-xl"
+          />
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl w-fit">
+            {["เช็คอินแล้ว", "เช็คเอาท์แล้ว", "ทั้งหมด"].map((st) => (
+              <button
+                key={st}
+                onClick={() => setStatusFilter(st)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+                  statusFilter === st
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+        </div>
+      </PageHeader>
+
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-5 space-y-5">
+        {/* KPI Summary Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <StatCard
+            title="กำลังเข้าพักอยู่"
+            value={isLoading ? "-" : `${stats.checkedIn} ห้อง`}
+            subtitle="สถานะเช็คอินแล้ว"
+            icon={Home}
+            colorScheme="orange"
+            onClick={() => setStatusFilter("เช็คอินแล้ว")}
+          />
+          <StatCard
+            title="กำหนดเช็คเอาท์วันนี้"
+            value={isLoading ? "-" : stats.dueToday}
+            subtitle="ครบกำหนดรับกลับวันนี้"
+            icon={Clock}
+            colorScheme="red"
+            onClick={() => setStatusFilter("เช็คอินแล้ว")}
+          />
+          <StatCard
+            title="เช็คเอาท์แล้ว"
+            value={isLoading ? "-" : stats.checkedOut}
+            subtitle="ประวัติการเข้าพักที่ผ่านมา"
+            icon={CheckCircle2}
+            colorScheme="mint"
+            onClick={() => setStatusFilter("เช็คเอาท์แล้ว")}
+          />
+          <StatCard
+            title="รายการทั้งหมด"
+            value={isLoading ? "-" : stats.total}
+            subtitle="รวมทุกสถานะ"
+            icon={ClipboardList}
+            colorScheme="blue"
+            onClick={() => setStatusFilter("ทั้งหมด")}
           />
         </div>
-      </div>
 
-      {/* Boarding List */}
-      <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Main Content */}
         {isLoading ? (
-          [...Array(4)].map((_, i) => (
-            <div key={i} className="bg-white p-4 rounded-2xl h-32 animate-pulse border border-gray-100"></div>
-          ))
-        ) : filteredCats && filteredCats.length > 0 ? (
-          filteredCats.map((cat) => (
-            <div
-              key={cat.id}
-              className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col gap-3 relative"
-            >
-              <div className="flex justify-between items-start">
-                <div className="flex items-center gap-3 pr-2">
-                  <div className="w-12 h-12 bg-orange-100 text-orange-600 rounded-full flex items-center justify-center text-xl shadow-inner shrink-0">
-                    🏠
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-base font-bold text-gray-900 truncate">{cat.petName}</h3>
-                    <p className="text-xs text-gray-500 mt-0.5 font-bold">ห้อง: <span className="text-orange-600">{cat.room}</span></p>
-                  </div>
-                </div>
-                
-                <div className="relative">
-                  <div 
-                    className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-bold border cursor-pointer hover:opacity-80 transition-opacity ${
-                      cat.status === "เช็คอินแล้ว" ? "bg-mint-100 text-mint-700 border-mint-200" : "bg-gray-100 text-gray-600 border-gray-200"
-                    }`}
-                    onClick={() => setOpenDropdownId(openDropdownId === cat.id ? null : cat.id)}
-                  >
-                    {cat.status}
-                  </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3">
+            {[...Array(5)].map((_, i) => (
+              <div key={i} className="h-14 rounded-xl bg-slate-50 animate-pulse" />
+            ))}
+          </div>
+        ) : paginated.length > 0 ? (
+          <>
+            {/* Desktop Table */}
+            <div className="hidden md:block bg-white rounded-2xl border border-slate-200/80 overflow-visible">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                    <th className="py-3 px-5">ห้องพัก</th>
+                    <th className="py-3 px-4">น้องแมว & เจ้าของ</th>
+                    <th className="py-3 px-4">เบอร์โทรเจ้าของ</th>
+                    <th className="py-3 px-4">ระยะเวลาเข้าพัก</th>
+                    <th className="py-3 px-4">สถานะ</th>
+                    <th className="py-3 px-5 text-right">ดำเนินการ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {paginated.map((cat) => (
+                    <tr key={cat.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-3.5 px-5 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-orange-50 text-orange-700 border border-orange-200/80">
+                          <Home size={13} /> ห้อง {cat.room}
+                        </span>
+                      </td>
 
-                  {openDropdownId === cat.id && (
-                    <div className="absolute top-8 right-0 bg-white border border-gray-200 rounded-xl shadow-lg z-20 overflow-hidden w-36">
-                      <button onClick={() => handleUpdateStatus(cat.id, "เช็คอินแล้ว")} className="w-full text-left px-4 py-3 text-sm font-bold text-mint-600 hover:bg-gray-50">เช็คอินแล้ว</button>
-                      <button 
-                        onClick={() => {
-                          setOpenDropdownId(null);
-                          setCheckoutModalData(cat);
-                          setActualCheckOut(getLocalDate());
-                          setTotalCost("");
-                        }} 
-                        className="w-full text-left px-4 py-3 text-sm font-bold text-gray-600 hover:bg-gray-50 border-t border-gray-100"
-                      >
-                        ทำเรื่องเช็คเอาท์
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-              
-              <div className="flex justify-between items-center pt-3 border-t border-gray-50">
-                <div className="flex items-center gap-1.5 text-xs text-gray-500 font-bold">
-                  <Calendar size={14} className="text-gray-400 shrink-0" />
-                  <span className="truncate">{cat.checkIn} - {cat.checkOut}</span>
-                </div>
-                <div className="text-xs font-bold text-gray-400 shrink-0 ml-2">
-                  {cat.owner}
-                </div>
-              </div>
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {cat.petImageUrl ? (
+                            <img
+                              src={cat.petImageUrl}
+                              alt={cat.petName}
+                              className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-9 h-9 rounded-full bg-orange-50 text-orange-600 flex items-center justify-center text-sm shrink-0">
+                              🐱
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <Link
+                              href={`/hotel/${cat.id}`}
+                              className="font-semibold text-slate-900 hover:text-orange-600 truncate block"
+                            >
+                              {cat.petName}
+                            </Link>
+                            <p className="text-xs text-slate-500 truncate">{cat.owner}</p>
+                          </div>
+                        </div>
+                      </td>
 
-              {/* View Daily Log Link */}
-              <Link 
-                href={`/hotel/${cat.id}`}
-                className="mt-2 w-full py-2 bg-orange-50 text-orange-600 text-sm font-bold rounded-xl text-center hover:bg-orange-100 transition-colors"
-              >
-                อัปเดต / ดูข้อมูลรายวัน
-              </Link>
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        {cat.ownerPhone ? (
+                          <a
+                            href={`tel:${cat.ownerPhone}`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-mint-50 text-mint-700 hover:bg-mint-600 hover:text-white border border-mint-200/80 transition-colors tabular-nums"
+                          >
+                            <Phone size={13} /> {cat.ownerPhone}
+                          </a>
+                        ) : (
+                          <span className="text-xs text-slate-400">ไม่มีเบอร์โทร</span>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-slate-800 tabular-nums">
+                          <Calendar size={13} className="text-slate-400" />
+                          <span>
+                            {cat.checkIn} → {cat.actualCheckOut || cat.checkOut}
+                          </span>
+                          {cat.isDueToday && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-bold bg-red-100 text-red-700 rounded">
+                              ออกวันนี้
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          {cat.days > 0 ? `รวม ${cat.days} วัน` : "-"}
+                          {cat.totalCost ? ` • ฿${Number(cat.totalCost).toLocaleString()}` : ""}
+                        </p>
+                      </td>
+
+                      <td className="py-3.5 px-4 relative whitespace-nowrap">
+                        <button
+                          onClick={() =>
+                            setOpenDropdownId(openDropdownId === cat.id ? null : cat.id)
+                          }
+                          className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
+                            cat.status === "เช็คอินแล้ว"
+                              ? "bg-mint-50 text-mint-700 border-mint-200"
+                              : "bg-slate-100 text-slate-600 border-slate-200"
+                          }`}
+                        >
+                          {cat.status}
+                        </button>
+
+                        {openDropdownId === cat.id && (
+                          <div className="absolute left-4 top-12 bg-white border border-slate-200 rounded-xl shadow-lg z-30 overflow-hidden w-36">
+                            <button
+                              onClick={() => handleUpdateStatus(cat.id, "เช็คอินแล้ว")}
+                              className="w-full text-left px-3.5 py-2.5 text-xs font-semibold text-mint-700 hover:bg-slate-50"
+                            >
+                              เช็คอินแล้ว
+                            </button>
+                            <button
+                              onClick={() => {
+                                setOpenDropdownId(null);
+                                setCheckoutModalData(cat);
+                                setActualCheckOut(getLocalDate());
+                                setTotalCost("");
+                              }}
+                              className="w-full text-left px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 border-t border-slate-100"
+                            >
+                              ทำเรื่องเช็คเอาท์
+                            </button>
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          {cat.status === "เช็คอินแล้ว" && (
+                            <button
+                              onClick={() => {
+                                setCheckoutModalData(cat);
+                                setActualCheckOut(getLocalDate());
+                                setTotalCost("");
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-orange-700 bg-orange-50 hover:bg-orange-600 hover:text-white transition-colors"
+                            >
+                              <LogOut size={13} /> เช็คเอาท์
+                            </button>
+                          )}
+                          <Link
+                            href={`/hotel/${cat.id}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-800 hover:text-white transition-colors"
+                          >
+                            รายละเอียด <ChevronRight size={13} />
+                          </Link>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          ))
+
+            {/* Mobile Cards */}
+            <div className="md:hidden space-y-2.5">
+              {paginated.map((cat) => (
+                <div
+                  key={cat.id}
+                  className="bg-white p-4 rounded-xl border border-slate-200/80 space-y-2.5 relative"
+                >
+                  <div className="flex justify-between items-start gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 text-[11px] font-bold bg-orange-50 text-orange-700 rounded">
+                          ห้อง {cat.room}
+                        </span>
+                        <h3 className="text-sm font-bold text-slate-900 truncate">{cat.petName}</h3>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1">เจ้าของ: {cat.owner}</p>
+                      {cat.ownerPhone && (
+                        <a
+                          href={`tel:${cat.ownerPhone}`}
+                          className="inline-flex items-center gap-1.5 mt-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-mint-50 text-mint-700 border border-mint-200/80 tabular-nums"
+                        >
+                          <Phone size={12} /> {cat.ownerPhone}
+                        </a>
+                      )}
+                    </div>
+                    <span
+                      className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold border ${
+                        cat.status === "เช็คอินแล้ว"
+                          ? "bg-mint-50 text-mint-700 border-mint-200"
+                          : "bg-slate-100 text-slate-600 border-slate-200"
+                      }`}
+                    >
+                      {cat.status}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100">
+                    <span className="tabular-nums">
+                      {cat.checkIn} → {cat.actualCheckOut || cat.checkOut}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {cat.status === "เช็คอินแล้ว" && (
+                        <button
+                          onClick={() => {
+                            setCheckoutModalData(cat);
+                            setActualCheckOut(getLocalDate());
+                            setTotalCost("");
+                          }}
+                          className="font-semibold text-orange-600"
+                        >
+                          เช็คเอาท์
+                        </button>
+                      )}
+                      <Link href={`/hotel/${cat.id}`} className="font-semibold text-slate-700">
+                        รายละเอียด
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Pagination Bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white px-4 py-3 rounded-xl border border-slate-200/80 text-xs text-slate-600">
+              <div className="flex items-center gap-3">
+                <span>
+                  แสดง {(currentPage - 1) * itemsPerPage + 1}–
+                  {Math.min(currentPage * itemsPerPage, filteredCats.length)} จาก{" "}
+                  <strong className="text-slate-900">{filteredCats.length}</strong> รายการ
+                </span>
+                <select
+                  value={itemsPerPage}
+                  onChange={(e) => setItemsPerPage(Number(e.target.value))}
+                  className="hidden sm:inline-block border border-slate-200 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 bg-slate-50 outline-none"
+                >
+                  <option value={20}>20 / หน้า</option>
+                  <option value={50}>50 / หน้า</option>
+                  <option value={100}>100 / หน้า</option>
+                </select>
+              </div>
+
+              {totalPages > 1 && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={currentPage === 1}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 font-medium"
+                  >
+                    <ChevronLeft size={14} /> ก่อนหน้า
+                  </button>
+                  <span className="px-2.5 font-semibold text-slate-900 tabular-nums">
+                    หน้า {currentPage} / {totalPages}
+                  </span>
+                  <button
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={currentPage === totalPages}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 font-medium"
+                  >
+                    ถัดไป <ChevronRight size={14} />
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
         ) : (
-          <div className="col-span-1 md:col-span-2 text-center py-10">
-            <p className="text-gray-500 font-bold mb-2">ไม่มีข้อมูลการเข้าพัก</p>
+          <div className="bg-white rounded-2xl border border-slate-200/80 py-14 text-center">
+            <Home size={32} className="mx-auto text-slate-300 mb-2" />
+            <p className="text-sm font-semibold text-slate-600">ไม่พบรายการโรงแรมแมวในเงื่อนไขที่เลือก</p>
           </div>
         )}
       </div>
 
-      {/* Checkout Modal */}
+      {/* Check-out Modal */}
       {checkoutModalData && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden">
-            <div className="p-4 border-b border-gray-100 flex items-center justify-between">
-              <h2 className="font-bold text-gray-900">สรุปการฝากเลี้ยง (Check-out)</h2>
-              <button onClick={() => setCheckoutModalData(null)} className="p-1 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100">
-                <X size={20} />
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-5 space-y-4 shadow-xl border border-slate-200">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+              <h3 className="text-base font-bold text-slate-900">ทำเรื่องเช็คเอาท์ (Check-out)</h3>
+              <button
+                onClick={() => setCheckoutModalData(null)}
+                className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg"
+              >
+                <X size={18} />
               </button>
             </div>
-            <div className="p-4 space-y-4">
-              <div className="bg-orange-50 p-3 rounded-xl border border-orange-100">
-                <p className="font-bold text-orange-900">{checkoutModalData.petName}</p>
-                <p className="text-xs text-orange-700 mt-0.5">เจ้าของ: {checkoutModalData.owner}</p>
-                <p className="text-xs text-orange-700 mt-0.5">วันที่เข้า: {checkoutModalData.checkIn}</p>
-              </div>
 
+            <div className="bg-orange-50/70 p-3.5 rounded-xl border border-orange-100 space-y-1 text-xs">
+              <p className="font-bold text-slate-900 text-sm">
+                {checkoutModalData.petName} (ห้อง {checkoutModalData.room})
+              </p>
+              <p className="text-slate-600">เจ้าของ: {checkoutModalData.owner}</p>
+              <p className="text-slate-600">
+                เข้าพัก: {checkoutModalData.checkIn} • รวม{" "}
+                <strong>{calculateDays(checkoutModalData.checkIn, actualCheckOut)} วัน</strong>
+              </p>
+            </div>
+
+            <div className="space-y-3">
               <div>
-                <label className="block text-sm font-bold text-gray-800 mb-1">วันที่ออกจริง</label>
-                <input 
-                  type="date" 
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  วันที่เช็คเอาท์จริง
+                </label>
+                <input
+                  type="date"
                   value={actualCheckOut}
                   onChange={(e) => setActualCheckOut(e.target.value)}
-                  className="w-full p-2.5 border border-gray-300 rounded-xl bg-gray-50 text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/30"
                 />
-                <p className="text-xs text-gray-500 mt-1">
-                  จำนวนวันเข้าพัก: <span className="font-bold text-orange-600">{calculateDays(checkoutModalData.checkIn, actualCheckOut)} วัน</span>
-                </p>
               </div>
-
               <div>
-                <label className="block text-sm font-bold text-gray-800 mb-1">ค่าใช้จ่ายรวม (บาท)</label>
-                <input 
-                  type="number" 
-                  placeholder="เช่น 1500"
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  ค่าบริการรวม (บาท)
+                </label>
+                <input
+                  type="number"
                   value={totalCost}
                   onChange={(e) => setTotalCost(e.target.value)}
-                  className="w-full p-2.5 border border-gray-300 rounded-xl bg-gray-50 text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500"
+                  placeholder="0"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/30"
                 />
               </div>
+            </div>
 
-              <button 
-                onClick={handleCheckoutSubmit}
-                className="w-full py-3 bg-orange-600 text-white font-bold rounded-xl shadow-md hover:bg-orange-700 active:scale-[0.98] transition-all"
+            <div className="flex gap-2 pt-2">
+              <button
+                onClick={() => setCheckoutModalData(null)}
+                className="flex-1 py-2.5 text-sm font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl"
               >
-                ยืนยัน Check-out
+                ยกเลิก
+              </button>
+              <button
+                onClick={handleCheckoutSubmit}
+                className="flex-1 py-2.5 text-sm font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-xl shadow-sm"
+              >
+                ยืนยันเช็คเอาท์
               </button>
             </div>
           </div>
         </div>
       )}
-
     </div>
   );
 }

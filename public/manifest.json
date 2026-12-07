@@ -1,0 +1,16 @@
+{
+  "name": "SmilePet Clinic Management",
+  "short_name": "SmilePet",
+  "description": "ระบบบริหารจัดการคลินิกรักษาสัตว์ SmilePet",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#16a34a",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    }
+  ]
+}

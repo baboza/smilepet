@@ -2,25 +2,27 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Users, CalendarDays, Scissors, Menu, Search, ClipboardList } from "lucide-react";
-import { useSearchStore } from "@/components/ui/GlobalSearchModal";
+import { LayoutDashboard, Users, CalendarDays, Scissors, ShoppingCart } from "lucide-react";
 
 export function BottomNav() {
   const pathname = usePathname();
 
   const navItems = [
-    { label: "Dashboard", icon: LayoutDashboard, href: "/dashboard" },
-    { label: "Patients", icon: Users, href: "/patients" },
-    { label: "Appointment", icon: CalendarDays, href: "/appointments" },
-    { label: "Grooming", icon: Scissors, href: "/grooming" },
-    { label: "Admit", icon: ClipboardList, href: "/admit" },
+    { label: "ภาพรวม", icon: LayoutDashboard, href: "/dashboard" },
+    { label: "ลูกค้า", icon: Users, href: "/patients" },
+    { label: "คิดเงิน", icon: ShoppingCart, href: "/pos" },
+    { label: "นัดหมาย", icon: CalendarDays, href: "/appointments" },
+    { label: "อาบน้ำ", icon: Scissors, href: "/grooming" },
   ];
 
   return (
-    <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/80 backdrop-blur-md border-t border-gray-100 pb-safe z-40">
-      <div className="flex justify-around items-center h-16 px-2 max-w-md mx-auto relative">
-        {navItems.map((item, idx) => {
-          const isActive = pathname.startsWith(item.href || "");
+    <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200/80 pb-safe z-40">
+      <div className="flex justify-around items-center h-16 px-2 mx-auto relative">
+        {navItems.map((item) => {
+          const isActive =
+            item.href === "/dashboard"
+              ? pathname === "/dashboard"
+              : pathname.startsWith(item.href);
           const Icon = item.icon;
 
           return (
@@ -28,23 +30,19 @@ export function BottomNav() {
               key={item.href}
               href={item.href}
               className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors ${
-                isActive ? "text-mint-600" : "text-gray-400 hover:text-gray-600"
+                isActive ? "text-mint-600" : "text-slate-400 hover:text-slate-600"
               }`}
             >
               <div
-                className={`p-1.5 rounded-full transition-all duration-300 ${
+                className={`p-1.5 rounded-xl transition-all ${
                   isActive ? "bg-mint-50" : "bg-transparent"
                 }`}
               >
-                <Icon
-                  size={24}
-                  strokeWidth={isActive ? 2.5 : 2}
-                  className={isActive ? "scale-110 transition-transform" : ""}
-                />
+                <Icon size={21} strokeWidth={isActive ? 2.4 : 1.9} />
               </div>
               <span
-                className={`text-[10px] font-medium transition-all ${
-                  isActive ? "text-mint-600" : "text-gray-400"
+                className={`text-[10px] font-semibold ${
+                  isActive ? "text-mint-700" : "text-slate-400"
                 }`}
               >
                 {item.label}

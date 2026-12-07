@@ -9,7 +9,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useRef, useEffect, Suspense } from "react";
 import { db } from "@/lib/firebase/config";
 import { collection, addDoc, getDocs, query, orderBy, where } from "firebase/firestore";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 const fetchPetsAndOwners = async () => {
   const ownersSnap = await getDocs(collection(db, "owners"));
@@ -38,6 +38,7 @@ const fetchDoctors = async () => {
 
 function AppointmentFormContent() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const initialPetId = searchParams.get("petId") || "";
 
@@ -95,6 +96,8 @@ function AppointmentFormContent() {
         status: "pending",
         createdAt: new Date().toISOString()
       });
+      queryClient.invalidateQueries({ queryKey: ["appointments"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-operational"] });
       router.push("/appointments");
     } catch (error) {
       console.error(error);

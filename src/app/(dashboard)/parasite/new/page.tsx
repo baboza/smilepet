@@ -9,7 +9,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useRef, useEffect, Suspense } from "react";
 import { db } from "@/lib/firebase/config";
 import { collection, addDoc, getDocs, query, orderBy } from "firebase/firestore";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/features/auth/contexts/AuthContext";
 
 const parasiteSchema = z.object({
@@ -58,6 +58,7 @@ const fetchPetsAndOwners = async () => {
       breed: data.breed || "-",
       weight: data.weight || "-",
       owner: owner?.name || "ไม่ระบุ",
+      ownerId: owner?.id || "",
       phone: owner?.phone || "-",
       imageUrl: data.imageUrl || data.photoUrl || null
     };
@@ -66,6 +67,7 @@ const fetchPetsAndOwners = async () => {
 
 function ParasiteFormContent() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const { user } = useAuth();
   const initialPetId = searchParams.get("petId") || "";
@@ -117,7 +119,7 @@ function ParasiteFormContent() {
       setIsSubmitting(true);
       
       const now = new Date();
-      const dateStr = `${now.toLocaleDateString('th-TH')} ${now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}`;
+      const dateStr = now.toISOString().split("T")[0];
 
       const parasiteData = {
         petId: data.petId,
@@ -147,7 +149,12 @@ function ParasiteFormContent() {
         });
       }
 
-      router.push(`/patients/${selectedPet?.owner ? selectedPetId : ''}`);
+      queryClient.invalidateQueries({ queryKey: ["dashboard-operational"] });
+      queryClient.invalidateQueries({ queryKey: ["appointments"] });
+      if (selectedPet?.ownerId) {
+        queryClient.invalidateQueries({ queryKey: ["ownerProfile", selectedPet.ownerId] });
+      }
+      router.push(selectedPet?.ownerId ? `/patients/${selectedPet.ownerId}` : "/patients");
     } catch (error) {
       console.error("Error adding parasite prevention:", error);
       alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");

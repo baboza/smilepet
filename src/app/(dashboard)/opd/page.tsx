@@ -1,136 +1,594 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { db } from "@/lib/firebase/config";
-import { collection, getDocs, query, orderBy, limit } from "firebase/firestore";
+import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
-import { ArrowLeft, Users, Activity, Plus } from "lucide-react";
-import { format } from "date-fns";
+import { useQuery } from "@tanstack/react-query";
+import { collection, getDocs, query, orderBy, limit } from "firebase/firestore";
+import { format, isToday, isThisWeek, isThisMonth } from "date-fns";
+import {
+  Plus,
+  FileHeart,
+  ChevronRight,
+  ChevronLeft,
+  Activity,
+  Calendar,
+  Paperclip,
+  Stethoscope,
+  X,
+  Image as ImageIcon,
+  ExternalLink,
+} from "lucide-react";
 
-const fetchOpdRecords = async () => {
-  const [opdSnap, petsSnap, ownersSnap] = await Promise.all([
-    getDocs(query(collection(db, "opd_records"), orderBy("createdAt", "desc"), limit(50))),
-    getDocs(collection(db, "pets")),
-    getDocs(collection(db, "owners"))
-  ]);
+import { db } from "@/lib/firebase/config";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { SearchBar } from "@/components/ui/SearchBar";
+import { StatCard } from "@/components/ui/StatCard";
+import { fetchCoreDirectory, QUERY_KEYS } from "@/lib/queries";
 
-  const petsList = petsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
-  const ownersList = ownersSnap.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+const TREATMENT_LABELS: Record<string, string> = {
+  Injection: "ฉีดยา",
+  Fluid: "ให้น้ำเกลือ",
+  Medication: "จ่ายยา",
+  Xray: "เอกซเรย์",
+  BloodChemistry: "ตรวจเลือด",
+  Hospitalization: "แอดมิท",
+};
 
-  return opdSnap.docs.map(doc => {
-    const data = doc.data() as any;
-    const pet = petsList.find(p => p.id === data.petId);
-    const owner = ownersList.find(o => o.id === pet?.ownerId);
-    
-    return {
-      id: doc.id,
-      ...data,
-      petName: pet?.name || "ไม่ระบุชื่อ",
-      ownerName: owner?.name || "ไม่ระบุเจ้าของ",
-      ownerId: owner?.id || "",
-      petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
-      petSpecies: pet?.species || "สุนัข"
-    };
-  });
+const fetchOpdList = async () => {
+  const snap = await getDocs(
+    query(collection(db, "opd_records"), orderBy("createdAt", "desc"), limit(200))
+  );
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
 };
 
 export default function OPDPage() {
-  const { data: opdRecords, isLoading } = useQuery({
-    queryKey: ["opdRecords"],
-    queryFn: fetchOpdRecords,
+  const [searchQuery, setSearchQuery] = useState("");
+  const [dateFilter, setDateFilter] = useState<"ทั้งหมด" | "วันนี้" | "สัปดาห์นี้" | "เดือนนี้">("ทั้งหมด");
+  const [onlyWithFiles, setOnlyWithFiles] = useState(false);
+  const [itemsPerPage, setItemsPerPage] = useState(20);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [selectedRecord, setSelectedRecord] = useState<any>(null);
+
+  const { data: directory } = useQuery({
+    queryKey: QUERY_KEYS.coreDirectory,
+    queryFn: fetchCoreDirectory,
   });
 
+  const { data: rawRecords, isLoading } = useQuery({
+    queryKey: ["opdRecords"],
+    queryFn: fetchOpdList,
+  });
+
+  const opdRecords = useMemo(() => {
+    if (!rawRecords) return [];
+    return rawRecords.map((r: any) => {
+      const pet = directory?.petsMap.get(r.petId);
+      const owner = pet ? directory?.ownersMap.get(pet.ownerId) : undefined;
+
+      const ccParts = [
+        ...(Array.isArray(r.chiefComplaint?.items) ? r.chiefComplaint.items : []),
+        r.chiefComplaint?.others,
+      ].filter(Boolean);
+
+      const diagParts = [
+        ...(Array.isArray(r.diagnosis) ? r.diagnosis : r.diagnosis ? [r.diagnosis] : []),
+        r.diagnosisOthers,
+      ].filter(Boolean);
+
+      const treatments = r.treatment
+        ? Object.entries(r.treatment)
+            .filter(([, v]) => v === true)
+            .map(([k]) => TREATMENT_LABELS[k] || k)
+        : [];
+
+      const attachments = Array.isArray(r.attachments) ? r.attachments : [];
+
+      const rawDate = r.createdAt ? new Date(r.createdAt) : r.date ? new Date(r.date) : null;
+      const validDate = rawDate && !isNaN(rawDate.getTime()) ? rawDate : null;
+
+      return {
+        id: r.id,
+        petId: r.petId || "",
+        petName: pet?.name || "ไม่ระบุชื่อ",
+        petSpecies: pet?.species || "สุนัข",
+        petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
+        ownerName: owner?.name || "ไม่ระบุเจ้าของ",
+        ownerId: owner?.id || "",
+        chiefComplaint: ccParts.join(", ") || "-",
+        diagnosis: diagParts.join(", ") || "ไม่ระบุ",
+        treatments,
+        attachments,
+        weight: r.physicalExam?.weight || "",
+        general: r.physicalExam?.general || "",
+        temperature: r.physicalExam?.temperature || "",
+        notes: r.notes || "",
+        dateObj: validDate,
+        dateStr: validDate ? format(validDate, "dd/MM/yyyy") : r.date || "-",
+        timeStr: validDate && r.createdAt ? format(validDate, "HH:mm") : "",
+      };
+    });
+  }, [rawRecords, directory]);
+
+  const stats = useMemo(() => {
+    let todayCount = 0;
+    let weekCount = 0;
+    let withFilesCount = 0;
+
+    for (const r of opdRecords) {
+      if (r.dateObj) {
+        if (isToday(r.dateObj)) todayCount++;
+        if (isThisWeek(r.dateObj, { weekStartsOn: 1 })) weekCount++;
+      }
+      if (r.attachments.length > 0) withFilesCount++;
+    }
+    return { total: opdRecords.length, todayCount, weekCount, withFilesCount };
+  }, [opdRecords]);
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return opdRecords.filter((r) => {
+      if (onlyWithFiles && r.attachments.length === 0) return false;
+
+      if (dateFilter !== "ทั้งหมด") {
+        if (!r.dateObj) return false;
+        if (dateFilter === "วันนี้" && !isToday(r.dateObj)) return false;
+        if (dateFilter === "สัปดาห์นี้" && !isThisWeek(r.dateObj, { weekStartsOn: 1 })) return false;
+        if (dateFilter === "เดือนนี้" && !isThisMonth(r.dateObj)) return false;
+      }
+
+      if (!q) return true;
+      return (
+        r.petName.toLowerCase().includes(q) ||
+        r.ownerName.toLowerCase().includes(q) ||
+        r.diagnosis.toLowerCase().includes(q) ||
+        r.chiefComplaint.toLowerCase().includes(q)
+      );
+    });
+  }, [opdRecords, searchQuery, dateFilter, onlyWithFiles]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, dateFilter, onlyWithFiles, itemsPerPage]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / itemsPerPage));
+  const paginated = filtered.slice(
+    (currentPage - 1) * itemsPerPage,
+    currentPage * itemsPerPage
+  );
+
   return (
-    <div className="flex flex-col min-h-screen bg-gray-50 pb-20">
-      
-      {/* Top App Bar */}
-      <div className="bg-white px-4 py-4 shadow-sm sticky top-0 z-30 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Link href="/dashboard" className="p-2 -ml-2 rounded-full hover:bg-gray-100 text-gray-800 transition-colors">
-            <ArrowLeft size={20} />
+    <div className="min-h-screen bg-slate-50">
+      <PageHeader
+        title="ประวัติการรักษา (OPD)"
+        subtitle="บันทึกการตรวจรักษา อาการสำคัญ การวินิจฉัย แผนการรักษา และไฟล์ผลตรวจ"
+        actions={
+          <Link
+            href="/opd/new"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition-colors"
+          >
+            <Plus size={16} />
+            <span>สร้าง OPD ใหม่</span>
           </Link>
-          <h1 className="text-xl font-bold text-gray-900">ประวัติการรักษา (OPD)</h1>
-        </div>
-        <Link 
-          href="/patients"
-          className="flex items-center gap-1 bg-blue-50 text-blue-600 px-3 py-1.5 rounded-full text-sm font-bold hover:bg-blue-100 transition-colors"
-        >
-          <Plus size={16} /> ตรวจใหม่
-        </Link>
-      </div>
+        }
+      >
+        <div className="flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between">
+          <SearchBar
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder="ค้นหาชื่อสัตว์, เจ้าของ, อาการสำคัญ หรือการวินิจฉัย..."
+            className="flex-1 max-w-xl"
+          />
 
-      <div className="p-4 space-y-4">
-        {/* Helper Note */}
-        <div className="bg-blue-50 border border-blue-100 p-4 rounded-2xl">
-          <p className="text-sm font-bold text-blue-800">
-            หน้านี้แสดงประวัติการตรวจรักษาล่าสุด 50 รายการ 
-            หากต้องการเริ่มตรวจใหม่ ให้ค้นหาจากหน้า <Link href="/patients" className="underline">ทะเบียนลูกค้า</Link> ครับ
-          </p>
-        </div>
-
-        {/* List */}
-        <div className="space-y-3">
-          {isLoading ? (
-            [...Array(5)].map((_, i) => (
-              <div key={i} className="bg-white p-4 rounded-2xl h-24 animate-pulse border border-gray-100"></div>
-            ))
-          ) : opdRecords && opdRecords.length > 0 ? (
-            opdRecords.map((record) => {
-              let timeStr = "";
-              let dateStr = record.date;
-              if (record.createdAt) {
-                const d = new Date(record.createdAt);
-                dateStr = format(d, "dd/MM/yyyy");
-                timeStr = format(d, "HH:mm");
-              }
-
-              return (
-                <Link 
-                  href={record.ownerId ? `/patients/${record.ownerId}` : "#"} 
-                  key={record.id}
-                  className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 block hover:shadow-md transition-shadow active:scale-[0.98]"
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+              {(["ทั้งหมด", "วันนี้", "สัปดาห์นี้", "เดือนนี้"] as const).map((period) => (
+                <button
+                  key={period}
+                  onClick={() => setDateFilter(period)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    dateFilter === period
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-900"
+                  }`}
                 >
-                  <div className="flex justify-between items-start mb-2">
-                    <div className="flex items-center gap-3">
-                      {record.petImageUrl ? (
-                        <img src={record.petImageUrl} alt={record.petName} className="w-10 h-10 object-cover rounded-full shadow-sm" />
-                      ) : (
-                        <div className="w-10 h-10 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center text-lg shadow-sm">
-                          {record.petSpecies === "แมว" ? "🐱" : "🐶"}
-                        </div>
-                      )}
-                      <div>
-                        <h3 className="font-bold text-gray-900">{record.petName || "ไม่ระบุชื่อ"}</h3>
-                        <p className="text-xs text-gray-500">เจ้าของ: {record.ownerName || "ไม่ระบุ"}</p>
+                  {period}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setOnlyWithFiles((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                onlyWithFiles
+                  ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <Paperclip size={13} />
+              <span>มีไฟล์แล็บ/X-Ray</span>
+            </button>
+          </div>
+        </div>
+      </PageHeader>
+
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-5 space-y-5">
+        {/* KPI Summary Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <StatCard
+            title="OPD วันนี้"
+            value={isLoading ? "-" : stats.todayCount}
+            subtitle="เคสที่บันทึกวันนี้"
+            icon={Activity}
+            colorScheme="blue"
+            onClick={() => setDateFilter(dateFilter === "วันนี้" ? "ทั้งหมด" : "วันนี้")}
+          />
+          <StatCard
+            title="OPD สัปดาห์นี้"
+            value={isLoading ? "-" : stats.weekCount}
+            subtitle="จันทร์ – อาทิตย์"
+            icon={Calendar}
+            colorScheme="mint"
+            onClick={() => setDateFilter(dateFilter === "สัปดาห์นี้" ? "ทั้งหมด" : "สัปดาห์นี้")}
+          />
+          <StatCard
+            title="รายการล่าสุดที่โหลด"
+            value={isLoading ? "-" : stats.total}
+            subtitle="สูงสุด 200 รายการล่าสุด"
+            icon={FileHeart}
+            colorScheme="purple"
+            onClick={() => setDateFilter("ทั้งหมด")}
+          />
+          <StatCard
+            title="มีไฟล์ผลตรวจแนบ"
+            value={isLoading ? "-" : stats.withFilesCount}
+            subtitle="ค่าเลือด / X-Ray / Lab"
+            icon={Paperclip}
+            colorScheme="orange"
+            onClick={() => setOnlyWithFiles((v) => !v)}
+          />
+        </div>
+
+        {/* Main List */}
+        {isLoading ? (
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-3">
+            {[...Array(7)].map((_, i) => (
+              <div key={i} className="h-14 rounded-xl bg-slate-50 animate-pulse" />
+            ))}
+          </div>
+        ) : paginated.length > 0 ? (
+          <>
+            {/* Desktop Table */}
+            <div className="hidden md:block bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                      <th className="py-3 px-5">วัน / เวลา</th>
+                      <th className="py-3 px-4">สัตว์เลี้ยง & เจ้าของ</th>
+                      <th className="py-3 px-4">อาการ & การวินิจฉัย</th>
+                      <th className="py-3 px-4">แผนการรักษา / ไฟล์แนบ</th>
+                      <th className="py-3 px-4">น้ำหนัก</th>
+                      <th className="py-3 px-5 text-right">จัดการ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {paginated.map((rec) => (
+                      <tr
+                        key={rec.id}
+                        onClick={() => setSelectedRecord(rec)}
+                        className="hover:bg-slate-50/90 transition-colors cursor-pointer group"
+                      >
+                        <td className="py-3.5 px-5 whitespace-nowrap">
+                          <p className="font-semibold text-slate-900 tabular-nums">{rec.dateStr}</p>
+                          {rec.timeStr && (
+                            <p className="text-xs text-slate-400 tabular-nums">{rec.timeStr} น.</p>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {rec.petImageUrl ? (
+                              <img
+                                src={rec.petImageUrl}
+                                alt={rec.petName}
+                                className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center text-sm shrink-0">
+                                {rec.petSpecies === "แมว" ? "🐱" : "🐶"}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 group-hover:text-blue-700 truncate">
+                                {rec.petName}
+                              </p>
+                              <p className="text-xs text-slate-500 truncate">{rec.ownerName}</p>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="py-3.5 px-4 max-w-md">
+                          <p className="font-semibold text-slate-800 truncate">{rec.diagnosis}</p>
+                          {rec.chiefComplaint !== "-" && (
+                            <p className="text-xs text-slate-500 truncate mt-0.5">
+                              อาการ: {rec.chiefComplaint}
+                            </p>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {rec.treatments.slice(0, 3).map((t: string) => (
+                              <span
+                                key={t}
+                                className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700"
+                              >
+                                {t}
+                              </span>
+                            ))}
+                            {rec.treatments.length > 3 && (
+                              <span className="text-[11px] text-slate-400">
+                                +{rec.treatments.length - 3}
+                              </span>
+                            )}
+                            {rec.attachments.length > 0 && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                <Paperclip size={11} /> {rec.attachments.length}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="py-3.5 px-4 text-slate-600 tabular-nums whitespace-nowrap text-xs font-medium">
+                          {rec.weight ? `${rec.weight} kg` : "-"}
+                        </td>
+
+                        <td
+                          className="py-3.5 px-5 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1.5">
+                            {rec.petId && (
+                              <Link
+                                href={`/opd/new?petId=${rec.petId}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-600 hover:text-white transition-colors"
+                              >
+                                <Stethoscope size={13} /> ตรวจซ้ำ
+                              </Link>
+                            )}
+                            <Link
+                              href={rec.ownerId ? `/patients/${rec.ownerId}` : "/patients"}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-800 hover:text-white transition-colors"
+                            >
+                              แฟ้ม <ChevronRight size={13} />
+                            </Link>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Mobile Cards */}
+            <div className="md:hidden space-y-2.5">
+              {paginated.map((rec) => (
+                <div
+                  key={rec.id}
+                  onClick={() => setSelectedRecord(rec)}
+                  className="bg-white p-4 rounded-xl border border-slate-200/80 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-blue-50 flex items-center justify-center text-base shrink-0">
+                        {rec.petSpecies === "แมว" ? "🐱" : "🐶"}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900 text-sm truncate">{rec.petName}</p>
+                        <p className="text-xs text-slate-500 truncate">{rec.ownerName}</p>
                       </div>
                     </div>
-                    <div className="text-right">
-                      <p className="text-xs font-bold text-gray-900">{dateStr}</p>
-                      {timeStr && <p className="text-[10px] text-gray-500">{timeStr} น.</p>}
+                    <div className="text-right shrink-0">
+                      <p className="text-xs font-semibold text-slate-900 tabular-nums">{rec.dateStr}</p>
+                      {rec.timeStr && (
+                        <p className="text-[11px] text-slate-400 tabular-nums">{rec.timeStr} น.</p>
+                      )}
                     </div>
                   </div>
-                  
-                  <div className="pt-2 border-t border-gray-50">
-                    <p className="text-sm text-gray-700">
-                      <span className="font-bold">วินิจฉัย:</span> {
-                        record.diagnosis ? (Array.isArray(record.diagnosis) ? record.diagnosis.join(", ") : record.diagnosis) : "ไม่ระบุ"
-                      } {record.diagnosisOthers ? `(${record.diagnosisOthers})` : ""}
-                    </p>
-                    {record.physicalExam?.weight && (
-                      <p className="text-xs text-gray-500 mt-1">น้ำหนัก: {record.physicalExam.weight} kg</p>
-                    )}
-                  </div>
-                </Link>
-              );
-            })
-          ) : (
-            <div className="text-center py-10 bg-white rounded-2xl border border-gray-100">
-              <Users size={32} className="mx-auto text-gray-300 mb-2" />
-              <p className="text-gray-500 font-bold">ยังไม่มีประวัติการรักษา</p>
+                  <p className="text-xs text-slate-700 pt-2 border-t border-slate-100 line-clamp-2">
+                    <span className="font-semibold text-slate-900">วินิจฉัย:</span> {rec.diagnosis}
+                  </p>
+                  {rec.attachments.length > 0 && (
+                    <span className="inline-flex items-center gap-1 mt-2 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700">
+                      <Paperclip size={11} /> แนบไฟล์ {rec.attachments.length} รายการ
+                    </span>
+                  )}
+                </div>
+              ))}
             </div>
-          )}
-        </div>
+
+            {/* Pagination Bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white px-4 py-3 rounded-xl border border-slate-200/80 text-xs text-slate-600">
+              <div className="flex items-center gap-3">
+                <span>
+                  แสดง {(currentPage - 1) * itemsPerPage + 1}–
+                  {Math.min(currentPage * itemsPerPage, filtered.length)} จาก{" "}
+                  <strong className="text-slate-900">{filtered.length}</strong> รายการ
+                </span>
+                <select
+                  value={itemsPerPage}
+                  onChange={(e) => setItemsPerPage(Number(e.target.value))}
+                  className="hidden sm:inline-block border border-slate-200 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 bg-slate-50 outline-none"
+                >
+                  <option value={20}>20 / หน้า</option>
+                  <option value={50}>50 / หน้า</option>
+                  <option value={100}>100 / หน้า</option>
+                </select>
+              </div>
+
+              {totalPages > 1 && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={currentPage === 1}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 font-medium"
+                  >
+                    <ChevronLeft size={14} /> ก่อนหน้า
+                  </button>
+                  <span className="px-2.5 font-semibold text-slate-900 tabular-nums">
+                    หน้า {currentPage} / {totalPages}
+                  </span>
+                  <button
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={currentPage === totalPages}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 font-medium"
+                  >
+                    ถัดไป <ChevronRight size={14} />
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="bg-white rounded-2xl border border-slate-200/80 py-14 text-center">
+            <FileHeart size={32} className="mx-auto text-slate-300 mb-2" />
+            <p className="text-sm font-semibold text-slate-600">ไม่พบประวัติการรักษาในเงื่อนไขที่เลือก</p>
+          </div>
+        )}
       </div>
+
+      {/* OPD Quick Detail Modal */}
+      {selectedRecord && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setSelectedRecord(null)}
+        >
+          <div
+            className="bg-white w-full max-w-lg rounded-2xl shadow-xl border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  {selectedRecord.petName} ({selectedRecord.petSpecies})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  เจ้าของ: {selectedRecord.ownerName} • {selectedRecord.dateStr}{" "}
+                  {selectedRecord.timeStr ? `${selectedRecord.timeStr} น.` : ""}
+                </p>
+              </div>
+              <button
+                onClick={() => setSelectedRecord(null)}
+                className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-sm max-h-[70vh] overflow-y-auto">
+              <div className="grid grid-cols-3 gap-2.5 bg-slate-50 p-3 rounded-xl text-xs">
+                <div>
+                  <p className="text-slate-400">น้ำหนัก</p>
+                  <p className="font-bold text-slate-900 mt-0.5">
+                    {selectedRecord.weight ? `${selectedRecord.weight} kg` : "-"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-slate-400">General</p>
+                  <p className="font-bold text-slate-900 mt-0.5">{selectedRecord.general || "-"}</p>
+                </div>
+                <div>
+                  <p className="text-slate-400">Temp</p>
+                  <p className="font-bold text-slate-900 mt-0.5">
+                    {selectedRecord.temperature || "-"}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-xs font-semibold text-slate-400 mb-0.5">อาการสำคัญ (Chief Complaint)</p>
+                <p className="text-slate-800">{selectedRecord.chiefComplaint}</p>
+              </div>
+
+              <div>
+                <p className="text-xs font-semibold text-slate-400 mb-0.5">การวินิจฉัย (Diagnosis)</p>
+                <p className="font-semibold text-slate-900">{selectedRecord.diagnosis}</p>
+              </div>
+
+              {selectedRecord.treatments.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-slate-400 mb-1.5">แผนการรักษา (Treatment)</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedRecord.treatments.map((t: string) => (
+                      <span
+                        key={t}
+                        className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-mint-50 text-mint-700 border border-mint-100"
+                      >
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {selectedRecord.notes && (
+                <div>
+                  <p className="text-xs font-semibold text-slate-400 mb-0.5">หมายเหตุเพิ่มเติม</p>
+                  <p className="text-slate-700 text-xs">{selectedRecord.notes}</p>
+                </div>
+              )}
+
+              {selectedRecord.attachments.length > 0 && (
+                <div className="pt-2 border-t border-slate-100">
+                  <p className="text-xs font-semibold text-slate-500 mb-2">
+                    ไฟล์ผลตรวจแนบ ({selectedRecord.attachments.length} ไฟล์)
+                  </p>
+                  <div className="space-y-1.5">
+                    {selectedRecord.attachments.map((att: any, i: number) => (
+                      <a
+                        key={i}
+                        href={att.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-indigo-100 bg-indigo-50/50 hover:bg-indigo-50 text-xs font-semibold text-indigo-700 transition-colors"
+                      >
+                        <span className="flex items-center gap-2 truncate">
+                          <ImageIcon size={14} className="shrink-0" />
+                          <span className="truncate">
+                            [{att.category || "ไฟล์"}] {att.title || att.name}
+                          </span>
+                        </span>
+                        <ExternalLink size={13} className="shrink-0" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+              {selectedRecord.petId && (
+                <Link
+                  href={`/opd/new?petId=${selectedRecord.petId}`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100"
+                >
+                  <Stethoscope size={14} /> ตรวจซ้ำ (OPD ใหม่)
+                </Link>
+              )}
+              {selectedRecord.ownerId && (
+                <Link
+                  href={`/patients/${selectedRecord.ownerId}`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800"
+                >
+                  เปิดแฟ้มผู้ป่วย <ChevronRight size={14} />
+                </Link>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

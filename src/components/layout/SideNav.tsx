@@ -1,116 +1,170 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Users, CalendarDays, ClipboardList, Menu, Stethoscope, UserPlus, QrCode, Scissors, Home, PieChart, ShieldAlert, Package, Search } from "lucide-react";
-import { useAuth } from "@/features/auth/contexts/AuthContext";
+import {
+  LayoutDashboard,
+  Users,
+  CalendarDays,
+  ClipboardList,
+  Stethoscope,
+  UserPlus,
+  Scissors,
+  Home,
+  PieChart,
+  ShieldAlert,
+  Search,
+  Receipt,
+  FileHeart,
+  ShoppingCart,
+  Sparkles,
+} from "lucide-react";
 import { useSearchStore } from "@/components/ui/GlobalSearchModal";
-import { signOut } from "firebase/auth";
-import { auth, db } from "@/lib/firebase/config";
-import { doc, getDoc } from "firebase/firestore";
-import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import { fetchClinicSettings, QUERY_KEYS } from "@/lib/queries";
+
+const NAV_GROUPS = [
+  {
+    title: "คลินิก & ทะเบียน",
+    items: [
+      { label: "ภาพรวม (Dashboard)", icon: LayoutDashboard, href: "/dashboard" },
+      { label: "ทะเบียนลูกค้า & สัตว์", icon: Users, href: "/patients" },
+      { label: "ประวัติการรักษา (OPD)", icon: FileHeart, href: "/opd" },
+    ],
+  },
+  {
+    title: "บริการ & ปฏิบัติการ",
+    items: [
+      { label: "ตารางนัดหมาย", icon: CalendarDays, href: "/appointments" },
+      { label: "อาบน้ำตัดขน", icon: Scissors, href: "/grooming" },
+      { label: "โรงแรมแมว", icon: Home, href: "/hotel" },
+      { label: "ผู้ป่วยใน (Admit)", icon: ClipboardList, href: "/admit" },
+    ],
+  },
+  {
+    title: "การเงิน & จัดการระบบ",
+    items: [
+      { label: "คิดเงิน (POS)", icon: ShoppingCart, href: "/pos" },
+      { label: "ยอดขาย / บิล", icon: Receipt, href: "/sales" },
+      { label: "รายงานสถิติ", icon: PieChart, href: "/reports" },
+      { label: "วิเคราะห์การตลาด", icon: Sparkles, href: "/marketing" },
+      { label: "ตั้งค่าระบบ (Admin)", icon: ShieldAlert, href: "/admin" },
+    ],
+  },
+];
 
 export function SideNav() {
   const pathname = usePathname();
-  const { user } = useAuth();
-  const router = useRouter();
-  const [clinicData, setClinicData] = useState<{name: string, logo: string} | null>(null);
   const { openSearch } = useSearchStore();
 
-  useEffect(() => {
-    const fetchSettings = async () => {
-      try {
-        const docSnap = await getDoc(doc(db, "clinic_settings", "demo-clinic"));
-        if (docSnap.exists()) {
-          setClinicData({
-            name: docSnap.data().clinicName,
-            logo: docSnap.data().logoUrl
-          });
-        }
-      } catch (err) {}
-    };
-    fetchSettings();
-  }, []);
-
-  const navItems = [
-    { label: "Dashboard", icon: LayoutDashboard, href: "/dashboard" },
-    { label: "Patients / OPD", icon: Users, href: "/patients" },
-    { label: "Appointment", icon: CalendarDays, href: "/appointments" },
-    { label: "Grooming", icon: Scissors, href: "/grooming" },
-    { label: "Cat Hotel", icon: Home, href: "/hotel" },
-    { label: "Admit (แมว)", icon: ClipboardList, href: "/admit" },
-    { label: "Reports", icon: PieChart, href: "/reports" },
-    { label: "Admin", icon: ShieldAlert, href: "/admin" },
-  ];
-
-  const handleLogout = async () => {
-    await signOut(auth);
-    router.push("/login");
-  };
+  const { data: clinicData } = useQuery({
+    queryKey: QUERY_KEYS.clinicSettings,
+    queryFn: fetchClinicSettings,
+    staleTime: 10 * 60 * 1000,
+  });
 
   return (
-    <div className="hidden md:flex flex-col w-64 bg-white border-r border-gray-100 h-screen sticky top-0 shadow-sm z-40">
-      <div className="p-6 flex flex-col items-center">
-        {clinicData?.logo ? (
-          <img src={clinicData.logo} alt="Clinic Logo" className="w-16 h-16 object-contain mb-2" />
+    <aside className="hidden md:flex flex-col w-64 shrink-0 bg-white border-r border-slate-200/80 h-screen sticky top-0 z-40 select-none">
+      {/* Brand Header */}
+      <div className="h-16 px-5 flex items-center gap-3 border-b border-slate-100">
+        {clinicData?.logoUrl ? (
+          <img
+            src={clinicData.logoUrl}
+            alt="Clinic Logo"
+            className="w-9 h-9 object-contain rounded-lg border border-slate-100 p-0.5 bg-white shrink-0"
+          />
         ) : (
-          <div className="w-12 h-12 bg-mint-100 text-mint-600 rounded-full flex items-center justify-center mb-2">
-            <Stethoscope size={24} />
+          <div className="w-9 h-9 bg-mint-600 text-white rounded-xl flex items-center justify-center shrink-0 shadow-sm">
+            <Stethoscope size={19} />
           </div>
         )}
-        <h1 className="text-xl font-bold text-gray-900 tracking-tight text-center">{clinicData?.name || "SmilePet"}</h1>
-      </div>
-
-      <div className="px-4 space-y-2 flex-1 overflow-y-auto">
-        {navItems.map((item) => {
-          const isActive = pathname.startsWith(item.href);
-          const Icon = item.icon;
-
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
-                isActive ? "bg-mint-50 text-mint-600 font-bold" : "text-gray-500 hover:bg-gray-50 hover:text-gray-900"
-              }`}
-            >
-              <Icon size={20} strokeWidth={isActive ? 2.5 : 2} />
-              <span className="text-sm">{item.label}</span>
-            </Link>
-          );
-        })}
-
-        <div className="pt-6 mt-6 border-t border-gray-100 space-y-2">
-          <p className="px-4 text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Quick Actions</p>
-          <Link href="/opd/new" className="flex items-center gap-3 px-4 py-3 rounded-xl text-blue-600 hover:bg-blue-50 transition-all font-medium">
-            <Stethoscope size={20} />
-            <span className="text-sm">สร้าง OPD ใหม่</span>
-          </Link>
-          <Link href="/patients/register" className="flex items-center gap-3 px-4 py-3 rounded-xl text-mint-600 hover:bg-mint-50 transition-all font-medium">
-            <UserPlus size={20} />
-            <span className="text-sm">ลงทะเบียนสัตว์</span>
-          </Link>
+        <div className="min-w-0">
+          <h1 className="text-sm font-bold text-slate-900 tracking-tight truncate">
+            {clinicData?.clinicName || "SmilePet Clinic"}
+          </h1>
+          <p className="text-[11px] text-slate-400 font-medium truncate">
+            Clinic Management System
+          </p>
         </div>
       </div>
 
-      {user && (
-        <div className="p-4 border-t border-gray-100">
-          <div className="flex items-center gap-3 px-2 py-2">
-            {user.photoURL ? (
-              <img src={user.photoURL} alt="Profile" className="w-10 h-10 rounded-full object-cover border border-gray-200 shadow-sm" />
-            ) : (
-              <div className="w-10 h-10 bg-mint-100 rounded-full flex items-center justify-center text-mint-600 font-bold text-sm border border-mint-200">
-                {user.email?.charAt(0).toUpperCase() || "U"}
-              </div>
-            )}
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold text-gray-900 truncate">{user.displayName || user.email}</p>
-              <p className="text-xs text-gray-500 truncate cursor-pointer hover:text-red-500" onClick={handleLogout}>Sign Out</p>
+      {/* Quick Global Search Trigger */}
+      <div className="px-3.5 pt-3.5 pb-1">
+        <button
+          onClick={openSearch}
+          className="w-full flex items-center justify-between px-3 py-2 text-xs text-slate-500 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded-xl transition-colors"
+        >
+          <span className="flex items-center gap-2">
+            <Search size={14} className="text-slate-400" />
+            <span>ค้นหาด่วน...</span>
+          </span>
+          <kbd className="px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 bg-white border border-slate-200 rounded">
+            Ctrl K
+          </kbd>
+        </button>
+      </div>
+
+      {/* Navigation Groups */}
+      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
+        {NAV_GROUPS.map((group) => (
+          <div key={group.title}>
+            <p className="px-3 mb-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+              {group.title}
+            </p>
+            <div className="space-y-0.5">
+              {group.items.map((item) => {
+                const isActive =
+                  item.href === "/dashboard"
+                    ? pathname === "/dashboard"
+                    : pathname.startsWith(item.href);
+                const Icon = item.icon;
+
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] transition-all ${
+                      isActive
+                        ? "bg-mint-50 text-mint-700 font-semibold shadow-[inset_0_0_0_1px_rgba(22,163,74,0.12)]"
+                        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium"
+                    }`}
+                  >
+                    <Icon
+                      size={17}
+                      strokeWidth={isActive ? 2.25 : 1.85}
+                      className={isActive ? "text-mint-600" : "text-slate-400"}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                );
+              })}
             </div>
           </div>
+        ))}
+
+        {/* Quick Actions */}
+        <div className="pt-3 border-t border-slate-100">
+          <p className="px-3 mb-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+            ทำรายการด่วน
+          </p>
+          <div className="space-y-1">
+            <Link
+              href="/opd/new"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-blue-700 bg-blue-50/70 hover:bg-blue-50 transition-colors"
+            >
+              <Stethoscope size={16} />
+              <span>สร้าง OPD ใหม่</span>
+            </Link>
+            <Link
+              href="/patients/register"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium text-mint-700 bg-mint-50/70 hover:bg-mint-50 transition-colors"
+            >
+              <UserPlus size={16} />
+              <span>ลงทะเบียนลูกค้า / สัตว์</span>
+            </Link>
+          </div>
         </div>
-      )}
-    </div>
+      </nav>
+    </aside>
   );
 }

@@ -1,4 +1,6 @@
-import { Search } from "lucide-react";
+"use client";
+
+import { Search, X } from "lucide-react";
 
 interface SearchBarProps {
   value: string;
@@ -7,19 +9,33 @@ interface SearchBarProps {
   className?: string;
 }
 
-export function SearchBar({ value, onChange, placeholder = "ค้นหา...", className = "" }: SearchBarProps) {
+export function SearchBar({
+  value,
+  onChange,
+  placeholder = "ค้นหา...",
+  className = "",
+}: SearchBarProps) {
   return (
     <div className={`relative ${className}`}>
       <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-        <Search size={18} className="text-gray-400" />
+        <Search size={16} className="text-slate-400" />
       </div>
       <input
         type="text"
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full pl-10 pr-3 py-2.5 border border-gray-200 rounded-xl bg-gray-50 text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors text-sm shadow-sm"
+        className="w-full pl-9 pr-8 py-2 border border-slate-200 rounded-xl bg-slate-50/70 text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mint-500/30 focus:border-mint-500 transition-all text-sm"
       />
+      {value && (
+        <button
+          type="button"
+          onClick={() => onChange("")}
+          className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600"
+        >
+          <X size={15} />
+        </button>
+      )}
     </div>
   );
 }

@@ -47,20 +47,38 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             role = "admin";
           }
 
-          // Auto-create document if it doesn't exist
-          if (!userDoc.exists()) {
-            try {
-              const { setDoc } = await import("firebase/firestore");
+          // Auto-create or sync Google profile photo & displayName into Firestore
+          try {
+            const { setDoc } = await import("firebase/firestore");
+            if (!userDoc.exists()) {
               await setDoc(doc(db, "users", firebaseUser.uid), {
                 email: firebaseUser.email,
+                name: firebaseUser.displayName || "",
                 displayName: firebaseUser.displayName || "",
+                photoURL: firebaseUser.photoURL || "",
                 role,
                 clinicId,
-                createdAt: new Date().toISOString()
+                createdAt: new Date().toISOString(),
               });
-            } catch (err) {
-              console.error("Failed to auto-create user doc:", err);
+            } else {
+              const existing = userDoc.data();
+              if (
+                (firebaseUser.photoURL && existing.photoURL !== firebaseUser.photoURL) ||
+                (firebaseUser.displayName && !existing.displayName)
+              ) {
+                await setDoc(
+                  doc(db, "users", firebaseUser.uid),
+                  {
+                    photoURL: firebaseUser.photoURL || existing.photoURL || "",
+                    displayName: existing.displayName || firebaseUser.displayName || "",
+                    ...(existing.name ? {} : { name: firebaseUser.displayName || "" }),
+                  },
+                  { merge: true }
+                );
+              }
             }
+          } catch (err) {
+            console.error("Failed to sync user profile doc:", err);
           }
 
           setUser({

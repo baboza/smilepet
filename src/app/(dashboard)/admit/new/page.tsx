@@ -5,12 +5,13 @@ import { ArrowLeft, Search, Plus, Save } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { db } from "@/lib/firebase/config";
 import { collection, getDocs, addDoc } from "firebase/firestore";
 
 export default function NewAdmitPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPet, setSelectedPet] = useState<any>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -67,6 +68,8 @@ export default function NewAdmitPage() {
         createdAt: now.toISOString(),
       });
       
+      queryClient.invalidateQueries({ queryKey: ["admitRecords"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-operational"] });
       alert("รับแอดมิทเรียบร้อยแล้ว");
       router.push("/admit");
     } catch (error) {

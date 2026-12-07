@@ -11,25 +11,27 @@ interface MobileShellProps {
   hideBottomNav?: boolean;
 }
 
-export function MobileShell({ children, hideFab = false, hideBottomNav = false }: MobileShellProps) {
+export function MobileShell({
+  children,
+  hideFab = false,
+  hideBottomNav = false,
+}: MobileShellProps) {
   return (
-    <div className="flex min-h-screen bg-gray-50">
-      {/* Desktop Sidebar (hidden on mobile) */}
+    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+      {/* Desktop Sidebar */}
       <SideNav />
 
-      {/* Main Content wrapper */}
-      <div className="flex-1 flex flex-col mx-auto w-full md:max-w-full max-w-md relative md:shadow-none shadow-2xl overflow-hidden">
-        {/* Main Scrollable Content Area */}
-        <main className="flex-1 w-full overflow-y-auto pb-24 md:pb-8 relative">
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0 w-full relative">
+        <main className="flex-1 w-full pb-24 md:pb-10 relative">
           {children}
         </main>
 
-        {/* Floating Action Button (hidden on desktop via its own component) */}
+        {/* Mobile-only FAB & BottomNav */}
         {!hideFab && <FloatingActionButton />}
-
-        {/* Bottom Navigation (hidden on desktop via its own component) */}
         {!hideBottomNav && <BottomNav />}
       </div>
+
       <GlobalSearchModal />
     </div>
   );

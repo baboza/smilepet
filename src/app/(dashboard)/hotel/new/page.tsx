@@ -9,7 +9,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useRef, useEffect, Suspense } from "react";
 import { db } from "@/lib/firebase/config";
 import { collection, addDoc, getDocs, query, orderBy } from "firebase/firestore";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 const fetchPetsAndOwners = async () => {
   const ownersSnap = await getDocs(collection(db, "owners"));
@@ -31,6 +31,7 @@ const fetchPetsAndOwners = async () => {
 
 function HotelFormContent() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const initialPetId = searchParams.get("petId") || "";
 
@@ -77,6 +78,8 @@ function HotelFormContent() {
         status: "เช็คอินแล้ว", // Default MVP status
         createdAt: new Date().toISOString()
       });
+      queryClient.invalidateQueries({ queryKey: ["hotelCats"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-operational"] });
       router.push("/hotel");
     } catch (error) {
       console.error(error);

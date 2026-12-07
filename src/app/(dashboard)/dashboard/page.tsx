@@ -1,178 +1,125 @@
 "use client";
 
-import { useAuth } from "@/features/auth/contexts/AuthContext";
-import { auth, db } from "@/lib/firebase/config";
-import { signOut } from "firebase/auth";
+import { useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, Users, Calendar, Home, Scissors, DollarSign, Activity, Bell, Dog, Cat, CheckCircle2, XCircle, HeartPulse, User, Search, Syringe, BugOff } from "lucide-react";
-import { StatCard } from "@/components/ui/StatCard";
-import { useQuery } from "@tanstack/react-query";
-import { collection, query, where, getDocs, orderBy, limit, getCountFromServer, doc, getDoc } from "firebase/firestore";
-import { startOfDay, format, isToday } from "date-fns";
 import Link from "next/link";
+import {
+  Users,
+  Calendar,
+  Home,
+  Scissors,
+  DollarSign,
+  Activity,
+  Dog,
+  Cat,
+  HeartPulse,
+  Search,
+  Syringe,
+  BugOff,
+  Stethoscope,
+  UserPlus,
+  ArrowUpRight,
+  Clock,
+  Bell,
+  Phone,
+} from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { collection, query, where, getDocs, getCountFromServer } from "firebase/firestore";
+import { startOfDay, format } from "date-fns";
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+} from "recharts";
+
+import { db } from "@/lib/firebase/config";
+import { useAuth } from "@/features/auth/contexts/AuthContext";
+import { StatCard } from "@/components/ui/StatCard";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { useSearchStore } from "@/components/ui/GlobalSearchModal";
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { fetchClinicSettings, fetchCoreDirectory, QUERY_KEYS } from "@/lib/queries";
 
-const fetchAgendaData = async () => {
-  const todayStr = format(new Date(), "yyyy-MM-dd");
-  const [aptSnap, admitSnap, petsSnap, ownersSnap] = await Promise.all([
-    getDocs(query(collection(db, "appointments"), where("date", "==", todayStr))),
-    getDocs(query(collection(db, "admit_records"), where("status", "==", "กำลังรักษา"))),
-    getDocs(collection(db, "pets")),
-    getDocs(collection(db, "owners"))
-  ]);
-
-  const petsList = petsSnap.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) } as any));
-  const ownersList = ownersSnap.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) } as any));
-
-  const appointments = aptSnap.docs.map(doc => {
-    const data = doc.data() as any;
-    const pet = petsList.find((p: any) => p.id === data.petId);
-    const owner = ownersList.find((o: any) => o.id === pet?.ownerId);
-    return {
-      id: doc.id,
-      petName: pet?.name || "ไม่ทราบชื่อ",
-      petSpecies: pet?.species || "สุนัข",
-      petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
-      ownerName: owner?.name || "ไม่ทราบ",
-      ownerId: owner?.id || null,
-      type: data.type || "นัดหมาย",
-      time: data.time || "-"
-    };
-  }).sort((a, b) => a.time.localeCompare(b.time));
-
-  const admits = admitSnap.docs.map(doc => {
-    const data = doc.data() as any;
-    const pet = petsList.find((p: any) => p.id === data.petId);
-    const owner = ownersList.find((o: any) => o.id === pet?.ownerId);
-    return {
-      id: doc.id,
-      petName: pet?.name || "ไม่ทราบชื่อ",
-      petSpecies: pet?.species || "สุนัข",
-      petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
-      ownerName: owner?.name || "ไม่ทราบ",
-      ownerId: owner?.id || null,
-      reason: data.reason || "แอดมิท",
-      room: data.room || "-"
-    };
-  });
-
-  return { appointments, admits };
-};
-
-const fetchDashboardStats = async () => {
+const fetchDashboardOperational = async () => {
   const todayStart = startOfDay(new Date()).toISOString();
   const todayStr = format(new Date(), "yyyy-MM-dd");
 
-  const opdSnap = await getCountFromServer(
-    query(collection(db, "opd_records"), where("createdAt", ">=", todayStart))
-  );
-
-  const appointmentsTodaySnap = await getCountFromServer(
-    query(collection(db, "appointments"), where("date", "==", todayStr))
-  );
-  
-  const boardingSnap = await getCountFromServer(
-     query(collection(db, "hotel_bookings"), where("status", "==", "เช็คอินแล้ว"))
-  );
-
-  const groomingSnap = await getCountFromServer(
-     query(collection(db, "grooming_queues"), where("bookingDate", "==", todayStr))
-  );
-  const admitSnap = await getCountFromServer(
-     query(collection(db, "admit_records"), where("status", "==", "กำลังรักษา"))
-  );
-  
-  const vaccineSnap = await getCountFromServer(
-     query(collection(db, "vaccinations"), where("date", "==", todayStr))
-  );
-
-  const parasiteSnap = await getCountFromServer(
-     query(collection(db, "parasite_preventions"), where("date", "==", todayStr))
-  );
-
-  // Fetch all pets for statistics
-  const petsSnap = await getDocs(collection(db, "pets"));
-  const petStats = {
-    total: petsSnap.size,
-    dogs: 0,
-    cats: 0,
-    male: 0,
-    female: 0,
-    sterilized: 0,
-    notSterilized: 0,
-    totalAgeYears: 0,
-    validAgeCount: 0,
-  };
-
-  petsSnap.forEach((doc) => {
-    const data = doc.data() as any;
-    if (data.species === "สุนัข") petStats.dogs++;
-    if (data.species === "แมว") petStats.cats++;
-    
-    if (data.sex === "ผู้") petStats.male++;
-    if (data.sex === "เมีย") petStats.female++;
-    
-    if (data.sterilization === "ทำแล้ว" || data.sterilization === "ทำหมันแล้ว") petStats.sterilized++;
-    if (data.sterilization === "ยัง" || data.sterilization === "ยังไม่ทำ") petStats.notSterilized++;
-    
-    if (data.birthDate) {
-      const parts = data.birthDate.split("/");
-      if (parts.length === 3) {
-        let year = parseInt(parts[2]);
-        if (year > 2500) year -= 543;
-        const ageYears = new Date().getFullYear() - year;
-        if (ageYears >= 0 && ageYears < 50) {
-          petStats.totalAgeYears += ageYears;
-          petStats.validAgeCount++;
-        }
-      }
-    }
-  });
-
-  const avgAge = petStats.validAgeCount > 0 ? (petStats.totalAgeYears / petStats.validAgeCount).toFixed(1) : "0";
-
-  let loyverseRevenue = "0";
-  try {
-    const revRes = await fetch("/api/loyverse/receipts");
-    if (revRes.ok) {
-      const revData = await revRes.json();
-      if (revData.totalRevenue !== undefined) {
-        loyverseRevenue = new Intl.NumberFormat('th-TH').format(revData.totalRevenue);
-      }
-    }
-  } catch (e) {
-    console.error("Error fetching Loyverse revenue:", e);
-  }
-
-  // --- Fetch last 7 days chart data ---
-  const chartData = [];
   const sevenDaysAgo = new Date();
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
   sevenDaysAgo.setHours(0, 0, 0, 0);
 
-  // Fetch records created in the last 30 days to catch any backdated entries
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
   thirtyDaysAgo.setHours(0, 0, 0, 0);
+  const thirtyDaysIso = thirtyDaysAgo.toISOString();
 
-  const [opdDocs, vacDocs, paraDocs, groomDocs] = await Promise.all([
-    getDocs(query(collection(db, "opd_records"), where("createdAt", ">=", thirtyDaysAgo.toISOString()))),
-    getDocs(query(collection(db, "vaccinations"), where("createdAt", ">=", thirtyDaysAgo.toISOString()))),
-    getDocs(query(collection(db, "parasite_preventions"), where("createdAt", ">=", thirtyDaysAgo.toISOString()))),
-    getDocs(query(collection(db, "grooming_queues"), where("createdAt", ">=", thirtyDaysAgo.toISOString())))
+  const dueStart = new Date();
+  dueStart.setDate(dueStart.getDate() - 7);
+  const dueStartStr = format(dueStart, "yyyy-MM-dd");
+
+  const dueEnd = new Date();
+  dueEnd.setDate(dueEnd.getDate() + 14);
+  const dueEndStr = format(dueEnd, "yyyy-MM-dd");
+
+  // Single parallel batch — zero waterfalls!
+  const [
+    opdCountSnap,
+    aptCountSnap,
+    boardingCountSnap,
+    groomingCountSnap,
+    admitCountSnap,
+    vaccineCountSnap,
+    parasiteCountSnap,
+    aptTodaySnap,
+    admitActiveSnap,
+    opdDocs,
+    vacDocs,
+    paraDocs,
+    groomDocs,
+    vacDueSnap,
+    paraDueSnap,
+  ] = await Promise.all([
+    getCountFromServer(query(collection(db, "opd_records"), where("createdAt", ">=", todayStart))),
+    getCountFromServer(query(collection(db, "appointments"), where("date", "==", todayStr))),
+    getCountFromServer(query(collection(db, "hotel_bookings"), where("status", "==", "เช็คอินแล้ว"))),
+    getCountFromServer(query(collection(db, "grooming_queues"), where("bookingDate", "==", todayStr))),
+    getCountFromServer(query(collection(db, "admit_records"), where("status", "==", "กำลังรักษา"))),
+    getCountFromServer(query(collection(db, "vaccinations"), where("date", "==", todayStr))),
+    getCountFromServer(query(collection(db, "parasite_preventions"), where("date", "==", todayStr))),
+    getDocs(query(collection(db, "appointments"), where("date", "==", todayStr))),
+    getDocs(query(collection(db, "admit_records"), where("status", "==", "กำลังรักษา"))),
+    getDocs(query(collection(db, "opd_records"), where("createdAt", ">=", thirtyDaysIso))),
+    getDocs(query(collection(db, "vaccinations"), where("createdAt", ">=", thirtyDaysIso))),
+    getDocs(query(collection(db, "parasite_preventions"), where("createdAt", ">=", thirtyDaysIso))),
+    getDocs(query(collection(db, "grooming_queues"), where("createdAt", ">=", thirtyDaysIso))),
+    getDocs(
+      query(
+        collection(db, "vaccinations"),
+        where("nextAppointmentDate", ">=", dueStartStr),
+        where("nextAppointmentDate", "<=", dueEndStr)
+      )
+    ),
+    getDocs(
+      query(
+        collection(db, "parasite_preventions"),
+        where("nextAppointmentDate", ">=", dueStartStr),
+        where("nextAppointmentDate", "<=", dueEndStr)
+      )
+    ),
   ]);
 
-  // Helper to extract DD/MM from logical date or fallback to createdAt
-  const extractDayMonth = (data: any, dateField: string = "date") => {
+  const extractDayMonth = (data: any, dateField = "date") => {
     const dateVal = data[dateField];
     if (dateVal) {
       if (dateVal.includes("-")) {
-        const parts = dateVal.split("-"); // YYYY-MM-DD
+        const parts = dateVal.split("-");
         if (parts.length >= 3) return `${parts[2].substring(0, 2)}/${parts[1]}`;
       } else if (dateVal.includes("/")) {
-        const parts = dateVal.split("/"); // DD/MM/YYYY
-        if (parts.length >= 2) return `${parts[0].padStart(2, '0')}/${parts[1].padStart(2, '0')}`;
+        const parts = dateVal.split("/");
+        if (parts.length >= 2) return `${parts[0].padStart(2, "0")}/${parts[1].padStart(2, "0")}`;
       }
     }
     if (data.createdAt) {
@@ -181,379 +128,619 @@ const fetchDashboardStats = async () => {
     return null;
   };
 
-  // Group by day
-  const casesByDay: Record<string, { opd: number, vaccine: number, parasite: number, grooming: number }> = {};
-  
-  // Initialize last 7 days
+  const casesByDay: Record<string, { opd: number; vaccine: number; parasite: number; grooming: number }> = {};
   for (let i = 0; i < 7; i++) {
     const d = new Date(sevenDaysAgo);
     d.setDate(d.getDate() + i);
-    const dateStr = format(d, "dd/MM");
-    casesByDay[dateStr] = { opd: 0, vaccine: 0, parasite: 0, grooming: 0 };
+    casesByDay[format(d, "dd/MM")] = { opd: 0, vaccine: 0, parasite: 0, grooming: 0 };
   }
 
-  opdDocs.forEach(doc => {
-    const data = doc.data();
-    const dateStr = extractDayMonth(data);
-    if (dateStr && casesByDay[dateStr]) casesByDay[dateStr].opd++;
+  opdDocs.forEach((doc) => {
+    const key = extractDayMonth(doc.data());
+    if (key && casesByDay[key]) casesByDay[key].opd++;
   });
-  
-  vacDocs.forEach(doc => {
-    const data = doc.data();
-    const dateStr = extractDayMonth(data);
-    if (dateStr && casesByDay[dateStr]) casesByDay[dateStr].vaccine++;
+  vacDocs.forEach((doc) => {
+    const key = extractDayMonth(doc.data());
+    if (key && casesByDay[key]) casesByDay[key].vaccine++;
   });
-  
-  paraDocs.forEach(doc => {
-    const data = doc.data();
-    const dateStr = extractDayMonth(data);
-    if (dateStr && casesByDay[dateStr]) casesByDay[dateStr].parasite++;
+  paraDocs.forEach((doc) => {
+    const key = extractDayMonth(doc.data());
+    if (key && casesByDay[key]) casesByDay[key].parasite++;
   });
-
-  groomDocs.forEach(doc => {
-    const data = doc.data();
-    const dateStr = extractDayMonth(data, "bookingDate");
-    if (dateStr && casesByDay[dateStr]) casesByDay[dateStr].grooming++;
+  groomDocs.forEach((doc) => {
+    const key = extractDayMonth(doc.data(), "bookingDate");
+    if (key && casesByDay[key]) casesByDay[key].grooming++;
   });
 
-  for (const [date, counts] of Object.entries(casesByDay)) {
-    chartData.push({
-      name: date,
-      OPD: counts.opd,
-      Vaccine: counts.vaccine,
-      Parasite: counts.parasite,
-      Grooming: counts.grooming
-    });
-  }
-  // ------------------------------------
+  const chartData = Object.entries(casesByDay).map(([name, c]) => ({
+    name,
+    OPD: c.opd,
+    Vaccine: c.vaccine,
+    Parasite: c.parasite,
+    Grooming: c.grooming,
+  }));
 
-  const stats = {
-    patientsToday: opdSnap.data().count,
-    appointmentsToday: appointmentsTodaySnap.data().count,
-    boarding: boardingSnap.data().count,
-    grooming: groomingSnap.data().count,
-    admitted: admitSnap.data().count,
-    vaccineToday: vaccineSnap.data().count,
-    parasiteToday: parasiteSnap.data().count,
-    revenue: loyverseRevenue === "0" ? "Loyverse" : `฿ ${loyverseRevenue}`,
-    petStats: {
-      ...petStats,
-      avgAge
+  return {
+    counts: {
+      patientsToday: opdCountSnap.data().count,
+      appointmentsToday: aptCountSnap.data().count,
+      boarding: boardingCountSnap.data().count,
+      grooming: groomingCountSnap.data().count,
+      admitted: admitCountSnap.data().count,
+      vaccineToday: vaccineCountSnap.data().count,
+      parasiteToday: parasiteCountSnap.data().count,
     },
+    rawAppointments: aptTodaySnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
+    rawAdmits: admitActiveSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
+    rawDueReminders: [
+      ...vacDueSnap.docs.map((d) => ({
+        id: `vac-${d.id}`,
+        kind: "วัคซีน" as const,
+        petId: (d.data() as any).petId,
+        label: (d.data() as any).vaccineName || "ฉีดวัคซีน",
+        dueDate: (d.data() as any).nextAppointmentDate,
+      })),
+      ...paraDueSnap.docs.map((d) => ({
+        id: `para-${d.id}`,
+        kind: "ปรสิต" as const,
+        petId: (d.data() as any).petId,
+        label: (d.data() as any).preventionName || "กำจัดปรสิต",
+        dueDate: (d.data() as any).nextAppointmentDate,
+      })),
+    ],
     chartData,
-    clinicAddress: ""
   };
-  
-  try {
-    const settingsDoc = await getDoc(doc(db, "clinic_settings", "demo-clinic"));
-    if (settingsDoc.exists() && settingsDoc.data().address) {
-      stats.clinicAddress = settingsDoc.data().address;
-    }
-  } catch (e) {}
+};
 
-  return stats;
+const fetchTodayLoyverseRevenue = async () => {
+  try {
+    const res = await fetch("/api/loyverse/receipts");
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.totalRevenue ?? 0;
+  } catch {
+    return null;
+  }
 };
 
 export default function DashboardPage() {
   const { user } = useAuth();
   const router = useRouter();
-
-  const { data: stats, isLoading: statsLoading } = useQuery({
-    queryKey: ["dashboardStats"],
-    queryFn: fetchDashboardStats,
-  });
-
-  const { data: agenda, isLoading: agendaLoading } = useQuery({
-    queryKey: ["dashboardAgenda"],
-    queryFn: fetchAgendaData,
-  });
-
   const { openSearch } = useSearchStore();
 
-  const handleLogout = async () => {
-    await signOut(auth);
-    router.push("/login");
-  };
+  const { data: clinic } = useQuery({
+    queryKey: QUERY_KEYS.clinicSettings,
+    queryFn: fetchClinicSettings,
+    staleTime: 10 * 60 * 1000,
+  });
+
+  const { data: directory } = useQuery({
+    queryKey: QUERY_KEYS.coreDirectory,
+    queryFn: fetchCoreDirectory,
+  });
+
+  const { data: ops, isLoading: opsLoading } = useQuery({
+    queryKey: ["dashboard-operational"],
+    queryFn: fetchDashboardOperational,
+  });
+
+  // Independent non-blocking Loyverse revenue query
+  const { data: todayRevenue, isLoading: revLoading } = useQuery({
+    queryKey: ["dashboard-loyverse-today"],
+    queryFn: fetchTodayLoyverseRevenue,
+    staleTime: 2 * 60 * 1000,
+  });
+
+  // Compute pet demographics from shared cached directory (zero extra Firestore reads)
+  const petStats = useMemo(() => {
+    const stats = {
+      total: directory?.pets.length || 0,
+      dogs: 0,
+      cats: 0,
+      male: 0,
+      female: 0,
+      sterilized: 0,
+      notSterilized: 0,
+      avgAge: "0",
+    };
+    if (!directory) return stats;
+
+    let totalAgeYears = 0;
+    let validAgeCount = 0;
+    const currentYear = new Date().getFullYear();
+
+    for (const p of directory.pets) {
+      if (p.species === "สุนัข") stats.dogs++;
+      else if (p.species === "แมว") stats.cats++;
+
+      if (p.sex === "ผู้") stats.male++;
+      else if (p.sex === "เมีย") stats.female++;
+
+      if (p.sterilization === "ทำแล้ว" || p.sterilization === "ทำหมันแล้ว") stats.sterilized++;
+      else if (p.sterilization === "ยัง" || p.sterilization === "ยังไม่ทำ") stats.notSterilized++;
+
+      if (p.birthDate) {
+        const parts = p.birthDate.split("/");
+        if (parts.length === 3) {
+          let year = parseInt(parts[2], 10);
+          if (year > 2500) year -= 543;
+          const age = currentYear - year;
+          if (age >= 0 && age < 50) {
+            totalAgeYears += age;
+            validAgeCount++;
+          }
+        }
+      }
+    }
+
+    stats.avgAge = validAgeCount > 0 ? (totalAgeYears / validAgeCount).toFixed(1) : "0";
+    return stats;
+  }, [directory]);
+
+  // Resolve today's agenda & due reminders via O(1) Map lookup
+  const agenda = useMemo(() => {
+    if (!ops || !directory) return { appointments: [], admits: [], reminders: [] };
+    const todayStr = format(new Date(), "yyyy-MM-dd");
+
+    const appointments = ops.rawAppointments
+      .map((a: any) => {
+        const pet = directory.petsMap.get(a.petId);
+        const owner = pet ? directory.ownersMap.get(pet.ownerId) : undefined;
+        return {
+          id: a.id,
+          petName: pet?.name || "ไม่ทราบชื่อ",
+          petSpecies: pet?.species || "สุนัข",
+          petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
+          ownerName: owner?.name || "ไม่ทราบ",
+          ownerId: owner?.id || null,
+          type: a.type || "นัดหมาย",
+          time: a.time || "-",
+        };
+      })
+      .sort((a: any, b: any) => a.time.localeCompare(b.time));
+
+    const admits = ops.rawAdmits.map((ad: any) => {
+      const pet = directory.petsMap.get(ad.petId);
+      const owner = pet ? directory.ownersMap.get(pet.ownerId) : undefined;
+      return {
+        id: ad.id,
+        petName: pet?.name || "ไม่ทราบชื่อ",
+        petSpecies: pet?.species || "แมว",
+        petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
+        ownerName: owner?.name || "ไม่ทราบ",
+        ownerId: owner?.id || null,
+        reason: ad.symptoms || ad.reason || "แอดมิท",
+        room: ad.cageNumber || ad.room || "-",
+      };
+    });
+
+    const reminders = (ops.rawDueReminders || [])
+      .map((r: any) => {
+        const pet = directory.petsMap.get(r.petId);
+        const owner = pet ? directory.ownersMap.get(pet.ownerId) : undefined;
+        return {
+          id: r.id,
+          kind: r.kind,
+          label: r.label,
+          dueDate: r.dueDate,
+          isOverdue: r.dueDate < todayStr,
+          petName: pet?.name || "ไม่ทราบชื่อ",
+          ownerName: owner?.name || "ไม่ทราบ",
+          ownerPhone: owner?.phone || "",
+          ownerId: owner?.id || null,
+        };
+      })
+      .sort((a: any, b: any) => a.dueDate.localeCompare(b.dueDate));
+
+    return { appointments, admits, reminders };
+  }, [ops, directory]);
+
+  const formattedDate = useMemo(() => {
+    return new Intl.DateTimeFormat("th-TH", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(new Date());
+  }, []);
+
+  const revenueDisplay = revLoading
+    ? "..."
+    : todayRevenue && todayRevenue > 0
+      ? `฿${new Intl.NumberFormat("th-TH").format(todayRevenue)}`
+      : "฿0";
 
   return (
-    <div className="flex flex-col min-h-screen bg-gray-50 pb-20">
-      {/* Top App Bar */}
-      <div className="bg-white px-4 py-4 flex items-center justify-between shadow-sm sticky top-0 z-30">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900 tracking-tight">SmilePet</h1>
-          <p className="text-xs text-gray-500 font-bold">{stats?.clinicAddress || "คลินิกหลัก"}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <button onClick={openSearch} className="flex items-center justify-center p-2 text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-full transition-colors">
-            <Search size={20} />
-          </button>
-          <button className="relative p-2 text-gray-500 hover:bg-gray-100 rounded-full transition-colors">
-            <Bell size={20} />
-            <span className="absolute top-1.5 right-2 w-2 h-2 bg-red-500 rounded-full"></span>
-          </button>
-          <div 
-            className="w-8 h-8 bg-mint-100 rounded-full flex items-center justify-center text-mint-600 font-bold text-sm cursor-pointer border border-mint-200"
-            onClick={handleLogout}
-            title="Sign Out"
-          >
-            {user?.email?.charAt(0).toUpperCase() || "U"}
-          </div>
-        </div>
-      </div>
+    <div className="min-h-screen bg-slate-50">
+      <PageHeader
+        title={`ภาพรวมคลินิก${clinic?.clinicName ? ` — ${clinic.clinicName}` : ""}`}
+        subtitle={`${formattedDate} • ยินดีต้อนรับ ${user?.displayName || user?.email || ""}`}
+        actions={
+          <>
+            <button
+              onClick={openSearch}
+              className="md:hidden inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
+            >
+              <Search size={15} />
+              ค้นหา
+            </button>
+            <Link
+              href="/patients/register"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors"
+            >
+              <UserPlus size={16} className="text-mint-600" />
+              <span>ลงทะเบียนใหม่</span>
+            </Link>
+            <Link
+              href="/opd/new"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-mint-600 hover:bg-mint-700 rounded-xl shadow-sm transition-colors"
+            >
+              <Stethoscope size={16} />
+              <span>สร้าง OPD ใหม่</span>
+            </Link>
+          </>
+        }
+      />
 
-      {/* Main Content */}
-      <div className="p-4 space-y-6">
-        
-        {/* Welcome Section */}
-        <div>
-          <h2 className="text-lg font-bold text-gray-900">
-            สวัสดี, {user?.displayName ? user.displayName.split(" ")[0] : "แอดมิน"} 👋
-          </h2>
-          <p className="text-sm text-gray-500 font-bold">ภาพรวมคลินิกวันนี้</p>
-        </div>
-
-        {/* Today's Agenda Section */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-              <Calendar size={20} className="text-blue-500" /> นัดหมายวันนี้ 
-              {!agendaLoading && agenda?.appointments && agenda.appointments.length > 0 && (
-                <span className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full text-xs font-bold">{agenda.appointments.length}</span>
-              )}
-            </h2>
-            <Link href="/appointments" className="text-sm font-bold text-blue-600 hover:underline">ดูทั้งหมด</Link>
-          </div>
-          
-          <div className="flex overflow-x-auto pb-2 gap-3 hide-scrollbar">
-            {agendaLoading ? (
-               [...Array(2)].map((_, i) => (
-                 <div key={i} className="min-w-[240px] bg-white p-4 rounded-2xl h-24 animate-pulse border border-gray-100"></div>
-               ))
-            ) : agenda?.appointments && agenda.appointments.length > 0 ? (
-              agenda.appointments.map((apt: any) => (
-                <Link key={apt.id} href={apt.ownerId ? `/patients/${apt.ownerId}` : "#"} className="min-w-[240px] bg-white p-4 rounded-2xl shadow-sm border border-gray-100 block hover:shadow-md transition-shadow active:scale-[0.98]">
-                  <div className="flex justify-between items-start mb-2">
-                    <div className="flex items-center gap-3">
-                      {apt.petImageUrl ? (
-                        <img src={apt.petImageUrl} alt={apt.petName} className="w-10 h-10 object-cover rounded-full shadow-sm" />
-                      ) : (
-                        <div className="w-10 h-10 bg-blue-50 text-blue-500 rounded-full flex items-center justify-center text-lg shadow-sm">
-                          {apt.petSpecies === "แมว" ? "🐱" : "🐶"}
-                        </div>
-                      )}
-                      <div>
-                        <h3 className="font-bold text-gray-900 leading-tight">{apt.petName}</h3>
-                        <p className="text-[10px] text-gray-500">เจ้าของ: {apt.ownerName}</p>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-50">
-                     <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2 py-1 rounded-md">{apt.type}</span>
-                     <span className="text-xs font-bold text-gray-700 flex items-center gap-1">⏰ {apt.time}</span>
-                  </div>
-                </Link>
-              ))
-            ) : (
-              <div className="w-full bg-gray-50 border border-gray-100 border-dashed rounded-2xl p-6 text-center text-gray-500 text-sm font-bold">
-                 ไม่มีนัดหมายในวันนี้
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Admitted Pets Section */}
-        {(!agendaLoading && agenda?.admits && agenda.admits.length > 0) && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                <HeartPulse size={20} className="text-rose-500" /> สัตว์แอดมิท 
-                <span className="bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full text-xs font-bold">{agenda.admits.length}</span>
-              </h2>
-              <Link href="/admit" className="text-sm font-bold text-rose-600 hover:underline">ไปห้องแอดมิท</Link>
-            </div>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {agenda.admits.map((admit: any) => (
-                <Link key={admit.id} href={admit.ownerId ? `/patients/${admit.ownerId}` : "#"} className="bg-white p-4 rounded-2xl shadow-sm border border-rose-100 block hover:shadow-md transition-shadow">
-                  <div className="flex justify-between items-start">
-                    <div className="flex items-center gap-3">
-                      {admit.petImageUrl ? (
-                        <img src={admit.petImageUrl} alt={admit.petName} className="w-12 h-12 object-cover rounded-full shadow-sm border-2 border-white" />
-                      ) : (
-                        <div className="w-12 h-12 bg-rose-50 text-rose-500 rounded-full flex items-center justify-center text-xl shadow-sm border-2 border-white">
-                          {admit.petSpecies === "แมว" ? "🐱" : "🐶"}
-                        </div>
-                      )}
-                      <div>
-                        <h3 className="font-bold text-gray-900">{admit.petName}</h3>
-                        <p className="text-xs text-gray-500 mb-1">เจ้าของ: {admit.ownerName}</p>
-                        <div className="flex gap-2">
-                          <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-md">{admit.reason}</span>
-                          <span className="text-[10px] font-bold text-gray-600 bg-gray-100 px-2 py-0.5 rounded-md">ห้อง: {admit.room}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Stats Grid */}
-        {statsLoading ? (
-          <div className="grid grid-cols-2 gap-4">
-            {[...Array(6)].map((_, i) => (
-              <div key={i} className="h-28 bg-gray-200 animate-pulse rounded-2xl border border-gray-100"></div>
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-4">
-            <StatCard 
-              title="ตรวจรักษา (OPD)" 
-              value={stats?.patientsToday || 0} 
-              icon={Users} 
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-5 space-y-5">
+        {/* KPI Metric Grid */}
+        <section>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+            <StatCard
+              title="ตรวจรักษาวันนี้ (OPD)"
+              value={opsLoading ? "-" : ops?.counts.patientsToday ?? 0}
+              subtitle="เคสที่บันทึกวันนี้"
+              icon={Activity}
               colorScheme="blue"
               onClick={() => router.push("/opd")}
             />
-            <StatCard 
-              title="นัดหมายวันนี้" 
-              value={stats?.appointmentsToday || 0} 
-              icon={Calendar} 
+            <StatCard
+              title="นัดหมายวันนี้"
+              value={opsLoading ? "-" : ops?.counts.appointmentsToday ?? 0}
+              subtitle="คิวทั้งหมดของวันนี้"
+              icon={Calendar}
               colorScheme="mint"
               onClick={() => router.push("/appointments")}
             />
-            <StatCard 
-              title="ฝากเลี้ยง (ตัว)" 
-              value={stats?.boarding || 0} 
-              icon={Home} 
-              colorScheme="orange"
-              onClick={() => router.push("/hotel")}
+            <StatCard
+              title="วัคซีนวันนี้"
+              value={opsLoading ? "-" : ops?.counts.vaccineToday ?? 0}
+              subtitle="คลิกเพื่อบันทึกใหม่"
+              icon={Syringe}
+              colorScheme="blue"
+              onClick={() => router.push("/vaccine/new")}
             />
-            <StatCard 
-              title="คิวอาบน้ำตัดขน" 
-              value={stats?.grooming || 0} 
-              icon={Scissors} 
+            <StatCard
+              title="กำจัดปรสิตวันนี้"
+              value={opsLoading ? "-" : ops?.counts.parasiteToday ?? 0}
+              subtitle="คลิกเพื่อบันทึกใหม่"
+              icon={BugOff}
+              colorScheme="mint"
+              onClick={() => router.push("/parasite/new")}
+            />
+            <StatCard
+              title="คิวอาบน้ำตัดขนวันนี้"
+              value={opsLoading ? "-" : ops?.counts.grooming ?? 0}
+              subtitle="เฉพาะคิววันนี้"
+              icon={Scissors}
               colorScheme="purple"
               onClick={() => router.push("/grooming")}
             />
-            <StatCard 
-              title="แอดมิท (Admit)" 
-              value={stats?.admitted || 0} 
-              icon={Activity} 
+            <StatCard
+              title="โรงแรมแมว (เข้าพัก)"
+              value={opsLoading ? "-" : ops?.counts.boarding ?? 0}
+              subtitle="สถานะเช็คอินแล้ว"
+              icon={Home}
+              colorScheme="orange"
+              onClick={() => router.push("/hotel")}
+            />
+            <StatCard
+              title="ผู้ป่วยใน (Admit)"
+              value={opsLoading ? "-" : ops?.counts.admitted ?? 0}
+              subtitle="กำลังรักษาอยู่"
+              icon={HeartPulse}
               colorScheme="red"
               onClick={() => router.push("/admit")}
             />
-            <StatCard 
-              title="วัคซีน" 
-              value={stats?.vaccineToday || 0} 
-              icon={Syringe} 
-              colorScheme="pink"
-              onClick={() => router.push("/vaccine/new")}
-            />
-            <StatCard 
-              title="กำจัดปรสิต" 
-              value={stats?.parasiteToday || 0} 
-              icon={BugOff} 
-              colorScheme="blue"
-              onClick={() => router.push("/parasite/new")}
-            />
-            <StatCard 
-              title="รายรับ" 
-              value={stats?.revenue || "Loyverse"} 
-              icon={DollarSign} 
-              colorScheme="mint" 
+            <StatCard
+              title="ยอดขายวันนี้ (Loyverse)"
+              value={revenueDisplay}
+              subtitle="ดูรายละเอียดบิล"
+              icon={DollarSign}
+              colorScheme="mint"
               onClick={() => router.push("/sales")}
             />
           </div>
-        )}
+        </section>
 
-        {/* Analytics Chart */}
-        <div className="mt-8 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-              <Activity size={20} className="text-blue-500" /> สถิติเคสย้อนหลัง 7 วัน
-            </h2>
-          </div>
-          
-          {statsLoading ? (
-            <div className="h-64 bg-gray-200 animate-pulse rounded-2xl border border-gray-100"></div>
-          ) : (
-            <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={stats?.chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="colorOpd" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.8}/>
-                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
-                    </linearGradient>
-                    <linearGradient id="colorVaccine" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.8}/>
-                      <stop offset="95%" stopColor="#f59e0b" stopOpacity={0}/>
-                    </linearGradient>
-                    <linearGradient id="colorParasite" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#14b8a6" stopOpacity={0.8}/>
-                      <stop offset="95%" stopColor="#14b8a6" stopOpacity={0}/>
-                    </linearGradient>
-                    <linearGradient id="colorGrooming" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#a855f7" stopOpacity={0.8}/>
-                      <stop offset="95%" stopColor="#a855f7" stopOpacity={0}/>
-                    </linearGradient>
-                  </defs>
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} dy={10} />
-                  <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
-                  <Tooltip 
-                    contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                    labelStyle={{ fontWeight: 'bold', color: '#111827', marginBottom: '4px' }}
-                  />
-                  <Area type="monotone" dataKey="OPD" stroke="#3b82f6" strokeWidth={2} fillOpacity={1} fill="url(#colorOpd)" />
-                  <Area type="monotone" dataKey="Vaccine" name="วัคซีน" stroke="#10b981" strokeWidth={2} fillOpacity={1} fill="url(#colorVaccine)" />
-                  <Area type="monotone" dataKey="Parasite" stroke="#14b8a6" strokeWidth={2} fillOpacity={1} fill="url(#colorParasite)" name="ปรสิต" />
-                  <Area type="monotone" dataKey="Grooming" stroke="#a855f7" strokeWidth={2} fillOpacity={1} fill="url(#colorGrooming)" name="อาบน้ำ/ตัดขน" />
-                </AreaChart>
-              </ResponsiveContainer>
+        {/* Main 2-Column Enterprise Content */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Left 8 columns: 7-day trend + Demographics */}
+          <div className="lg:col-span-8 space-y-5">
+            {/* 7-Day Trend Chart */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">สถิติการให้บริการย้อนหลัง 7 วัน</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">เปรียบเทียบจำนวนเคส OPD, วัคซีน, ปรสิต และอาบน้ำตัดขน</p>
+                </div>
+                <Link
+                  href="/reports"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-mint-700 hover:text-mint-800"
+                >
+                  รายงานเต็ม <ArrowUpRight size={14} />
+                </Link>
+              </div>
+
+              <div className="h-64 w-full">
+                {opsLoading ? (
+                  <div className="h-full w-full bg-slate-50 rounded-xl animate-pulse" />
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={ops?.chartData || []} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="dashOpd" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.22} />
+                          <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                        </linearGradient>
+                        <linearGradient id="dashGroom" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.2} />
+                          <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: "#64748b", fontSize: 11 }} />
+                      <YAxis axisLine={false} tickLine={false} tick={{ fill: "#64748b", fontSize: 11 }} allowDecimals={false} />
+                      <Tooltip
+                        contentStyle={{
+                          borderRadius: "12px",
+                          border: "1px solid #e2e8f0",
+                          boxShadow: "0 4px 12px rgba(15,23,42,0.08)",
+                          fontSize: "12px",
+                        }}
+                      />
+                      <Area type="monotone" dataKey="OPD" name="OPD" stroke="#3b82f6" strokeWidth={2} fill="url(#dashOpd)" />
+                      <Area type="monotone" dataKey="Vaccine" name="วัคซีน" stroke="#10b981" strokeWidth={2} fillOpacity={0} />
+                      <Area type="monotone" dataKey="Parasite" name="ปรสิต" stroke="#f59e0b" strokeWidth={2} fillOpacity={0} />
+                      <Area type="monotone" dataKey="Grooming" name="อาบน้ำตัดขน" stroke="#8b5cf6" strokeWidth={2} fill="url(#dashGroom)" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
             </div>
-          )}
-        </div>
 
-        {/* Pet Statistics Section */}
-        <div className="mt-8">
-          <h2 className="text-lg font-bold text-gray-900 mb-4">สถิติสัตว์เลี้ยงทั้งหมด ({stats?.petStats?.total || 0} ตัว)</h2>
-          
-          {statsLoading ? (
-            <div className="h-32 bg-gray-200 animate-pulse rounded-2xl border border-gray-100"></div>
-          ) : (
-            <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 divide-x divide-gray-100">
-                <div className="px-2 text-center">
-                  <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-1">ประเภท</p>
-                  <p className="text-sm font-bold text-gray-800 flex items-center justify-center gap-1"><Dog size={16} className="text-blue-600"/> สุนัข: <span className="text-blue-600">{stats?.petStats?.dogs || 0}</span></p>
-                  <p className="text-sm font-bold text-gray-800 flex items-center justify-center gap-1"><Cat size={16} className="text-orange-500"/> แมว: <span className="text-orange-500">{stats?.petStats?.cats || 0}</span></p>
+            {/* Pet Demographics Overview */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">ฐานข้อมูลสัตว์เลี้ยงในระบบ</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    ลูกค้าทั้งหมด {directory?.owners.length ?? "-"} ราย • สัตว์เลี้ยงทั้งหมด {petStats.total} ตัว
+                  </p>
                 </div>
-                
-                <div className="px-2 text-center">
-                  <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-1">เพศ</p>
-                  <p className="text-sm font-bold text-gray-800 flex items-center justify-center gap-1"><User size={16} className="text-blue-600"/> ตัวผู้: <span className="text-blue-600">{stats?.petStats?.male || 0}</span></p>
-                  <p className="text-sm font-bold text-gray-800 flex items-center justify-center gap-1"><User size={16} className="text-pink-500"/> ตัวเมีย: <span className="text-pink-500">{stats?.petStats?.female || 0}</span></p>
+                <Link
+                  href="/patients"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-mint-700 hover:text-mint-800"
+                >
+                  ดูทะเบียนทั้งหมด <ArrowUpRight size={14} />
+                </Link>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                    <Dog size={14} className="text-blue-600" /> สุนัข / แมว
+                  </div>
+                  <p className="text-lg font-bold text-slate-900 mt-1 tabular-nums">
+                    {petStats.dogs} <span className="text-slate-300 font-normal">/</span> {petStats.cats}
+                  </p>
+                  <p className="text-[11px] text-slate-400">สุนัข / แมว (ตัว)</p>
                 </div>
-                
-                <div className="px-2 text-center">
-                  <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-1">การทำหมัน</p>
-                  <p className="text-sm font-bold text-gray-800 flex items-center justify-center gap-1"><CheckCircle2 size={16} className="text-green-600"/> ทำแล้ว: <span className="text-green-600">{stats?.petStats?.sterilized || 0}</span></p>
-                  <p className="text-sm font-bold text-gray-800 flex items-center justify-center gap-1"><XCircle size={16} className="text-red-500"/> ยังไม่ทำ: <span className="text-red-500">{stats?.petStats?.notSterilized || 0}</span></p>
+
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                    <Users size={14} className="text-indigo-600" /> เพศผู้ / เมีย
+                  </div>
+                  <p className="text-lg font-bold text-slate-900 mt-1 tabular-nums">
+                    {petStats.male} <span className="text-slate-300 font-normal">/</span> {petStats.female}
+                  </p>
+                  <p className="text-[11px] text-slate-400">ผู้ / เมีย (ตัว)</p>
                 </div>
-                
-                <div className="px-2 text-center flex flex-col justify-center">
-                  <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-1">อายุเฉลี่ย</p>
-                  <p className="text-3xl font-black text-gray-900">{stats?.petStats?.avgAge || "0"}</p>
-                  <p className="text-xs font-bold text-gray-500">ปี</p>
+
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                    <Cat size={14} className="text-mint-600" /> ทำหมันแล้ว
+                  </div>
+                  <p className="text-lg font-bold text-slate-900 mt-1 tabular-nums">
+                    {petStats.sterilized}
+                    <span className="text-xs font-medium text-slate-400 ml-1">
+                      ({petStats.total ? Math.round((petStats.sterilized / petStats.total) * 100) : 0}%)
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-slate-400">ยังไม่ทำ {petStats.notSterilized} ตัว</p>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                    <Clock size={14} className="text-orange-500" /> อายุเฉลี่ย
+                  </div>
+                  <p className="text-lg font-bold text-slate-900 mt-1 tabular-nums">
+                    {petStats.avgAge} <span className="text-xs font-medium text-slate-500">ปี</span>
+                  </p>
+                  <p className="text-[11px] text-slate-400">จากข้อมูลวันเกิด</p>
                 </div>
               </div>
             </div>
-          )}
-        </div>
+          </div>
 
+          {/* Right 4 columns: Today's Agenda + Active Admits */}
+          <div className="lg:col-span-4 space-y-5">
+            {/* Appointments Today */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
+              <div className="flex items-center justify-between mb-3.5">
+                <div className="flex items-center gap-2">
+                  <Calendar size={16} className="text-mint-600" />
+                  <h2 className="text-sm font-bold text-slate-900">นัดหมายวันนี้</h2>
+                  <span className="px-2 py-0.5 text-[11px] font-bold bg-mint-50 text-mint-700 rounded-full tabular-nums">
+                    {agenda.appointments.length}
+                  </span>
+                </div>
+                <Link href="/appointments" className="text-xs font-semibold text-slate-500 hover:text-slate-900">
+                  ทั้งหมด
+                </Link>
+              </div>
+
+              {opsLoading ? (
+                <div className="space-y-2.5">
+                  {[...Array(3)].map((_, i) => (
+                    <div key={i} className="h-14 rounded-xl bg-slate-50 animate-pulse" />
+                  ))}
+                </div>
+              ) : agenda.appointments.length > 0 ? (
+                <div className="divide-y divide-slate-100">
+                  {agenda.appointments.slice(0, 6).map((apt: any) => (
+                    <Link
+                      key={apt.id}
+                      href={apt.ownerId ? `/patients/${apt.ownerId}` : "/appointments"}
+                      className="flex items-center justify-between gap-3 py-2.5 hover:bg-slate-50 -mx-2 px-2 rounded-lg transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 truncate">{apt.petName}</p>
+                        <p className="text-xs text-slate-500 truncate">
+                          {apt.ownerName} • {apt.type}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-xs font-semibold text-mint-700 bg-mint-50 px-2.5 py-1 rounded-lg tabular-nums">
+                        {apt.time}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-8 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+                  ไม่มีคิวนัดหมายในวันนี้
+                </div>
+              )}
+            </div>
+
+            {/* Active Admits */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
+              <div className="flex items-center justify-between mb-3.5">
+                <div className="flex items-center gap-2">
+                  <HeartPulse size={16} className="text-red-500" />
+                  <h2 className="text-sm font-bold text-slate-900">ผู้ป่วยใน (Admit)</h2>
+                  <span className="px-2 py-0.5 text-[11px] font-bold bg-red-50 text-red-600 rounded-full tabular-nums">
+                    {agenda.admits.length}
+                  </span>
+                </div>
+                <Link href="/admit" className="text-xs font-semibold text-slate-500 hover:text-slate-900">
+                  ทั้งหมด
+                </Link>
+              </div>
+
+              {opsLoading ? (
+                <div className="space-y-2.5">
+                  {[...Array(2)].map((_, i) => (
+                    <div key={i} className="h-14 rounded-xl bg-slate-50 animate-pulse" />
+                  ))}
+                </div>
+              ) : agenda.admits.length > 0 ? (
+                <div className="divide-y divide-slate-100">
+                  {agenda.admits.slice(0, 5).map((ad: any) => (
+                    <Link
+                      key={ad.id}
+                      href={ad.ownerId ? `/patients/${ad.ownerId}` : "/admit"}
+                      className="flex items-center justify-between gap-3 py-2.5 hover:bg-slate-50 -mx-2 px-2 rounded-lg transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 truncate">{ad.petName}</p>
+                        <p className="text-xs text-slate-500 truncate">
+                          {ad.ownerName} • {ad.reason}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-xs font-semibold text-red-700 bg-red-50 px-2.5 py-1 rounded-lg">
+                        กรง {ad.room}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-8 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+                  ไม่มีผู้ป่วยในที่กำลังรักษา
+                </div>
+              )}
+            </div>
+
+            {/* Due Reminders (Vaccine & Parasite within 14 days) */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
+              <div className="flex items-center justify-between mb-3.5">
+                <div className="flex items-center gap-2">
+                  <Bell size={16} className="text-amber-500" />
+                  <h2 className="text-sm font-bold text-slate-900">ครบกำหนดวัคซีน / ปรสิต</h2>
+                  <span className="px-2 py-0.5 text-[11px] font-bold bg-amber-50 text-amber-700 rounded-full tabular-nums">
+                    {agenda.reminders.length}
+                  </span>
+                </div>
+                <span className="text-[11px] text-slate-400">14 วันข้างหน้า</span>
+              </div>
+
+              {opsLoading ? (
+                <div className="space-y-2.5">
+                  {[...Array(2)].map((_, i) => (
+                    <div key={i} className="h-14 rounded-xl bg-slate-50 animate-pulse" />
+                  ))}
+                </div>
+              ) : agenda.reminders.length > 0 ? (
+                <div className="divide-y divide-slate-100">
+                  {agenda.reminders.slice(0, 6).map((rem: any) => (
+                    <div
+                      key={rem.id}
+                      className="flex items-center justify-between gap-2 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <Link
+                          href={rem.ownerId ? `/patients/${rem.ownerId}` : "/patients"}
+                          className="text-sm font-semibold text-slate-900 hover:text-mint-700 truncate block"
+                        >
+                          {rem.petName}{" "}
+                          <span className="text-[11px] font-medium text-slate-400">
+                            ({rem.ownerName})
+                          </span>
+                        </Link>
+                        <p className="text-xs text-slate-500 truncate">
+                          <span
+                            className={`font-semibold ${
+                              rem.kind === "วัคซีน" ? "text-amber-600" : "text-teal-600"
+                            }`}
+                          >
+                            [{rem.kind}]
+                          </span>{" "}
+                          {rem.label} •{" "}
+                          <span className={rem.isOverdue ? "text-red-600 font-semibold" : ""}>
+                            {rem.dueDate}
+                          </span>
+                        </p>
+                      </div>
+                      {rem.ownerPhone && (
+                        <a
+                          href={`tel:${rem.ownerPhone}`}
+                          title={`โทรหา ${rem.ownerName}`}
+                          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-mint-50 text-mint-700 hover:bg-mint-600 hover:text-white border border-mint-200/80 transition-colors"
+                        >
+                          <Phone size={12} /> โทร
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-8 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+                  ไม่มีรายการครบกำหนดในช่วง 14 วันนี้
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

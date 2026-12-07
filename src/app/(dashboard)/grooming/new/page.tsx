@@ -9,7 +9,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useRef, useEffect, Suspense } from "react";
 import { db } from "@/lib/firebase/config";
 import { collection, addDoc, getDocs, query, orderBy } from "firebase/firestore";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 const GROOMING_SERVICES = [
   { id: "bath", label: "อาบน้ำ" },
@@ -42,6 +42,7 @@ const fetchPetsAndOwners = async () => {
 
 function GroomingFormContent() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const initialPetId = searchParams.get("petId") || "";
 
@@ -90,6 +91,8 @@ function GroomingFormContent() {
         ...data,
         createdAt: new Date().toISOString()
       });
+      queryClient.invalidateQueries({ queryKey: ["groomingQueue"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-operational"] });
       router.push("/grooming");
     } catch (error) {
       console.error(error);
