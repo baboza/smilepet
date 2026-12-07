@@ -145,7 +145,7 @@ function PosContent() {
   const categories = useMemo(() => {
     const names = new Set<string>();
     (catalog?.items || []).forEach((it: CatalogItem) => names.add(it.category));
-    return ["ทั้งหมด", ...Array.from(names)];
+    return ["ทั้งหมด", ...Array.from(names).sort((a, b) => a.localeCompare(b, "th"))];
   }, [catalog]);
 
   const filteredItems = useMemo(() => {
@@ -389,14 +389,14 @@ function PosContent() {
                 onChange={setSearchQuery}
                 placeholder="ค้นหาชื่อสินค้า, ค่ายา, ค่าบริการ หรือ SKU..."
               />
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 hide-scrollbar">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {categories.map((cat) => (
                   <button
                     key={cat}
                     onClick={() => setSelectedCategory(cat)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                       selectedCategory === cat
-                        ? "bg-slate-900 text-white"
+                        ? "bg-slate-900 text-white shadow-xs"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                     }`}
                   >
