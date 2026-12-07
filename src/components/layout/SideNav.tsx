@@ -18,6 +18,7 @@ import {
   FileHeart,
   ShoppingCart,
   Sparkles,
+  Globe,
 } from "lucide-react";
 import { useSearchStore } from "@/components/ui/GlobalSearchModal";
 import { useQuery } from "@tanstack/react-query";
@@ -48,6 +49,7 @@ const NAV_GROUPS = [
       { label: "ยอดขาย / บิล", icon: Receipt, href: "/sales" },
       { label: "รายงานสถิติ", icon: PieChart, href: "/reports" },
       { label: "วิเคราะห์การตลาด", icon: Sparkles, href: "/marketing" },
+      { label: "จัดการเว็บไซต์ & SEO", icon: Globe, href: "/cms" },
       { label: "ตั้งค่าระบบ (Admin)", icon: ShieldAlert, href: "/admin" },
     ],
   },

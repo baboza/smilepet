@@ -28,6 +28,7 @@ const QUICK_PAGES = [
   { title: "นัดหมายใหม่", subtitle: "เพิ่มคิวนัดหมาย", href: "/appointments/new" },
   { title: "คิดเงิน (POS & พิมพ์ 58mm)", subtitle: "เปิดหน้าคิดเงินส่งเข้า Loyverse", href: "/pos" },
   { title: "วิเคราะห์การตลาด & พยากรณ์", subtitle: "ดูยอดหมวดที่ตก พยากรณ์ยอดขาย และข้อแนะนำ", href: "/marketing" },
+  { title: "จัดการเว็บไซต์ & SEO (CMS)", subtitle: "แก้ไขบริการหน้าเว็บและเขียนบทความ SEO", href: "/cms" },
   { title: "รายงานสถิติ (Reports)", subtitle: "วิเคราะห์ยอดขายและเคส", href: "/reports" },
 ];
 
