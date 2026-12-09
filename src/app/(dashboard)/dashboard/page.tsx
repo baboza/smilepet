@@ -43,6 +43,15 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { useSearchStore } from "@/components/ui/GlobalSearchModal";
 import { fetchClinicSettings, fetchCoreDirectory, QUERY_KEYS } from "@/lib/queries";
 
+const calculateDays = (inDate: string, outDate: string) => {
+  if (!inDate || !outDate || inDate === "-" || outDate === "-") return 0;
+  const d1 = new Date(inDate);
+  const d2 = new Date(outDate);
+  if (isNaN(d1.getTime()) || isNaN(d2.getTime())) return 0;
+  const diff = (d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24);
+  return Math.max(1, Math.ceil(diff));
+};
+
 const fetchDashboardOperational = async () => {
   const todayStart = startOfDay(new Date()).toISOString();
   const todayStr = format(new Date(), "yyyy-MM-dd");
@@ -75,6 +84,7 @@ const fetchDashboardOperational = async () => {
     parasiteCountSnap,
     aptTodaySnap,
     admitActiveSnap,
+    boardingActiveSnap,
     opdDocs,
     vacDocs,
     paraDocs,
@@ -91,6 +101,7 @@ const fetchDashboardOperational = async () => {
     getCountFromServer(query(collection(db, "parasite_preventions"), where("date", "==", todayStr))),
     getDocs(query(collection(db, "appointments"), where("date", "==", todayStr))),
     getDocs(query(collection(db, "admit_records"), where("status", "==", "กำลังรักษา"))),
+    getDocs(query(collection(db, "hotel_bookings"), where("status", "==", "เช็คอินแล้ว"))),
     getDocs(query(collection(db, "opd_records"), where("createdAt", ">=", thirtyDaysIso))),
     getDocs(query(collection(db, "vaccinations"), where("createdAt", ">=", thirtyDaysIso))),
     getDocs(query(collection(db, "parasite_preventions"), where("createdAt", ">=", thirtyDaysIso))),
@@ -172,6 +183,7 @@ const fetchDashboardOperational = async () => {
     },
     rawAppointments: aptTodaySnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
     rawAdmits: admitActiveSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
+    rawBoardings: boardingActiveSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
     rawDueReminders: [
       ...vacDueSnap.docs.map((d) => ({
         id: `vac-${d.id}`,
@@ -279,7 +291,7 @@ export default function DashboardPage() {
 
   // Resolve today's agenda & due reminders via O(1) Map lookup
   const agenda = useMemo(() => {
-    if (!ops || !directory) return { appointments: [], admits: [], reminders: [] };
+    if (!ops || !directory) return { appointments: [], admits: [], boardings: [], reminders: [] };
     const todayStr = format(new Date(), "yyyy-MM-dd");
 
     const appointments = ops.rawAppointments
@@ -314,6 +326,26 @@ export default function DashboardPage() {
       };
     });
 
+    const boardings = (ops.rawBoardings || [])
+      .map((b: any) => {
+        const pet = directory.petsMap.get(b.petId);
+        const owner = pet ? directory.ownersMap.get(pet.ownerId) : undefined;
+        const checkIn = b.checkIn || "-";
+        const daysStayed = calculateDays(checkIn, todayStr);
+        return {
+          id: b.id,
+          petName: pet?.name || "ไม่ทราบชื่อ",
+          ownerName: owner?.name || "ไม่ทราบ",
+          ownerId: owner?.id || null,
+          room: b.roomNumber || "-",
+          checkIn,
+          checkOut: b.checkOut || "-",
+          daysStayed,
+          isAdmitLinked: Boolean(b.isAdmitLinked || b.admitId),
+        };
+      })
+      .sort((a: any, b: any) => b.daysStayed - a.daysStayed);
+
     const reminders = (ops.rawDueReminders || [])
       .map((r: any) => {
         const pet = directory.petsMap.get(r.petId);
@@ -332,7 +364,7 @@ export default function DashboardPage() {
       })
       .sort((a: any, b: any) => a.dueDate.localeCompare(b.dueDate));
 
-    return { appointments, admits, reminders };
+    return { appointments, admits, boardings, reminders };
   }, [ops, directory]);
 
   const formattedDate = useMemo(() => {
@@ -667,6 +699,61 @@ export default function DashboardPage() {
               ) : (
                 <div className="py-8 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
                   ไม่มีผู้ป่วยในที่กำลังรักษา
+                </div>
+              )}
+            </div>
+
+            {/* Active Boarding / Cat Hotel */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
+              <div className="flex items-center justify-between mb-3.5">
+                <div className="flex items-center gap-2">
+                  <Home size={16} className="text-orange-500" />
+                  <h2 className="text-sm font-bold text-slate-900">ฝากเลี้ยง (เข้าพักอยู่)</h2>
+                  <span className="px-2 py-0.5 text-[11px] font-bold bg-orange-50 text-orange-700 rounded-full tabular-nums">
+                    {agenda.boardings.length}
+                  </span>
+                </div>
+                <Link href="/hotel" className="text-xs font-semibold text-slate-500 hover:text-slate-900">
+                  ทั้งหมด
+                </Link>
+              </div>
+
+              {opsLoading ? (
+                <div className="space-y-2.5">
+                  {[...Array(2)].map((_, i) => (
+                    <div key={i} className="h-14 rounded-xl bg-slate-50 animate-pulse" />
+                  ))}
+                </div>
+              ) : agenda.boardings.length > 0 ? (
+                <div className="divide-y divide-slate-100">
+                  {agenda.boardings.slice(0, 6).map((b: any) => (
+                    <Link
+                      key={b.id}
+                      href={`/hotel/${b.id}`}
+                      className="flex items-center justify-between gap-3 py-2.5 hover:bg-slate-50 -mx-2 px-2 rounded-lg transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-sm font-semibold text-slate-900 truncate">{b.petName}</p>
+                          {b.isAdmitLinked && (
+                            <span className="shrink-0 px-1.5 py-0.5 text-[10px] font-bold bg-red-50 text-red-600 rounded">
+                              Admit
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-500 truncate">
+                          {b.ownerName} • ห้อง {b.room} • เข้า {b.checkIn}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-xs font-semibold text-orange-700 bg-orange-50 border border-orange-200/70 px-2.5 py-1 rounded-lg tabular-nums">
+                        {b.daysStayed > 0 ? `ฝากมา ${b.daysStayed} วัน` : "-"}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-8 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+                  ไม่มีสัตว์เลี้ยงฝากเลี้ยงในขณะนี้
                 </div>
               )}
             </div>
