@@ -18,6 +18,7 @@ import {
   Stethoscope,
   Home,
   Link2,
+  Edit,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collection, getDocs, query, orderBy, doc, updateDoc, addDoc } from "firebase/firestore";
@@ -58,6 +59,15 @@ export default function AdmitPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("กำลังรักษา");
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
+  const [editModalData, setEditModalData] = useState<any>(null);
+  const [editCageNumber, setEditCageNumber] = useState("");
+  const [editSymptoms, setEditSymptoms] = useState("");
+  const [editMedications, setEditMedications] = useState("");
+  const [editAdmitDate, setEditAdmitDate] = useState("");
+  const [editExpectedCheckOut, setEditExpectedCheckOut] = useState("");
+  const [editDailyRate, setEditDailyRate] = useState("300");
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+
   const [dischargeModalData, setDischargeModalData] = useState<any>(null);
   const [dailyRate, setDailyRate] = useState("300");
   const [boardingCost, setBoardingCost] = useState("");
@@ -131,6 +141,7 @@ export default function AdmitPage() {
         symptoms: data.symptoms || "-",
         medications: data.medications || "-",
         admitDate,
+        expectedCheckOut: data.expectedCheckOut || linkedHotel?.checkOut || "",
         dischargeDate: data.dischargeDate || null,
         dailyBoardingRate: data.dailyBoardingRate ?? linkedHotel?.dailyRate ?? 300,
         boardingCost: data.boardingCost || null,
@@ -192,6 +203,53 @@ export default function AdmitPage() {
     } catch (error) {
       console.error(error);
       alert("เกิดข้อผิดพลาดในการอัปเดตสถานะ");
+    }
+  };
+
+  const openEditModal = (rec: any) => {
+    setEditModalData(rec);
+    setEditCageNumber(rec.cageNumber === "-" ? "" : rec.cageNumber);
+    setEditSymptoms(rec.symptoms === "-" ? "" : rec.symptoms);
+    setEditMedications(rec.medications === "-" ? "" : rec.medications);
+    setEditAdmitDate(rec.admitDate === "-" ? getLocalDate() : rec.admitDate);
+    setEditExpectedCheckOut(rec.expectedCheckOut || "");
+    setEditDailyRate(String(rec.dailyBoardingRate ?? 300));
+  };
+
+  const handleEditSubmit = async () => {
+    if (!editModalData) return;
+    setIsSavingEdit(true);
+    try {
+      const rateNum = Number(editDailyRate) || 0;
+      await updateDoc(doc(db, "admit_records", editModalData.id), {
+        cageNumber: editCageNumber.trim() || "-",
+        symptoms: editSymptoms.trim() || "-",
+        medications: editMedications.trim() || "-",
+        admitDate: editAdmitDate || getLocalDate(),
+        expectedCheckOut: editExpectedCheckOut || "",
+        dailyBoardingRate: rateNum,
+        updatedAt: new Date().toISOString(),
+      });
+
+      if (editModalData.hotelBookingId) {
+        await updateDoc(doc(db, "hotel_bookings", editModalData.hotelBookingId), {
+          roomNumber: editCageNumber.trim() || "Admit",
+          medicine: editMedications.trim(),
+          checkIn: editAdmitDate || getLocalDate(),
+          checkOut: editExpectedCheckOut || "",
+          dailyRate: rateNum,
+        });
+      }
+
+      setEditModalData(null);
+      await Promise.all([refetch(), refetchHotel()]);
+      queryClient.invalidateQueries({ queryKey: ["hotelCats"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-operational"] });
+    } catch (error) {
+      console.error(error);
+      alert("เกิดข้อผิดพลาดในการแก้ไขข้อมูล Admit");
+    } finally {
+      setIsSavingEdit(false);
     }
   };
 
@@ -468,7 +526,11 @@ export default function AdmitPage() {
                         </p>
                         <p className="text-[11px] text-slate-400 mt-0.5">
                           {rec.days > 0 ? `แอดมิท ${rec.days} วัน` : "-"}
-                          {rec.dischargeDate ? ` • ออก ${rec.dischargeDate}` : ""}
+                          {rec.dischargeDate
+                            ? ` • ออก ${rec.dischargeDate}`
+                            : rec.expectedCheckOut
+                              ? ` • คาดว่าออก ${rec.expectedCheckOut}`
+                              : " • ดูตามอาการ"}
                         </p>
                       </td>
 
@@ -509,6 +571,12 @@ export default function AdmitPage() {
 
                       <td className="py-3.5 px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() => openEditModal(rec)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-600 hover:text-white transition-colors"
+                          >
+                            <Edit size={13} /> แก้ไข
+                          </button>
                           {rec.status === "กำลังรักษา" && (
                             <button
                               onClick={() => openDischargeModal(rec)}
@@ -606,14 +674,22 @@ export default function AdmitPage() {
                         </button>
                       )}
                     </div>
-                    {rec.status === "กำลังรักษา" && (
+                    <div className="flex items-center gap-3 shrink-0">
                       <button
-                        onClick={() => openDischargeModal(rec)}
-                        className="font-semibold text-red-600 shrink-0"
+                        onClick={() => openEditModal(rec)}
+                        className="font-semibold text-amber-700"
                       >
-                        ทำเรื่องจำหน่าย
+                        แก้ไข
                       </button>
-                    )}
+                      {rec.status === "กำลังรักษา" && (
+                        <button
+                          onClick={() => openDischargeModal(rec)}
+                          className="font-semibold text-red-600"
+                        >
+                          ทำเรื่องจำหน่าย
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -668,6 +744,137 @@ export default function AdmitPage() {
           </div>
         )}
       </div>
+
+      {/* Edit Admit Modal */}
+      {editModalData && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-5 space-y-4 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">แก้ไขข้อมูลผู้ป่วยใน (Admit)</h3>
+                <p className="text-xs text-slate-500">
+                  {editModalData.petName} • เจ้าของ: {editModalData.owner}
+                </p>
+              </div>
+              <button
+                onClick={() => setEditModalData(null)}
+                className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    หมายเลขกรง / ห้อง
+                  </label>
+                  <input
+                    type="text"
+                    value={editCageNumber}
+                    onChange={(e) => setEditCageNumber(e.target.value)}
+                    placeholder="เช่น กรง A1"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    ค่าฝากเลี้ยง / วัน (บาท)
+                  </label>
+                  <input
+                    type="number"
+                    value={editDailyRate}
+                    onChange={(e) => setEditDailyRate(e.target.value)}
+                    placeholder="300"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  อาการสำคัญ / ข้อควรระวัง
+                </label>
+                <textarea
+                  rows={2}
+                  value={editSymptoms}
+                  onChange={(e) => setEditSymptoms(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  ยาที่ต้องให้ / การรักษา
+                </label>
+                <textarea
+                  rows={2}
+                  value={editMedications}
+                  onChange={(e) => setEditMedications(e.target.value)}
+                  placeholder="เช่น ฉีดยา GS, ป้อนยาฆ่าเชื้อ"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    วันที่รับเข้า
+                  </label>
+                  <input
+                    type="date"
+                    value={editAdmitDate}
+                    onChange={(e) => setEditAdmitDate(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      วันคาดว่าจะออก
+                    </label>
+                    {editExpectedCheckOut && (
+                      <button
+                        type="button"
+                        onClick={() => setEditExpectedCheckOut("")}
+                        className="text-[11px] font-semibold text-slate-500 hover:text-red-600"
+                      >
+                        ล้างวันที่
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="date"
+                    value={editExpectedCheckOut}
+                    onChange={(e) => setEditExpectedCheckOut(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                  />
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    เว้นว่างได้หากยังต้องดูตามอาการ
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-2">
+              <button
+                onClick={() => setEditModalData(null)}
+                className="flex-1 py-2.5 text-sm font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl"
+              >
+                ยกเลิก
+              </button>
+              <button
+                onClick={handleEditSubmit}
+                disabled={isSavingEdit}
+                className="flex-1 py-2.5 text-sm font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-xl shadow-sm disabled:opacity-60"
+              >
+                {isSavingEdit ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Discharge Modal */}
       {dischargeModalData && (

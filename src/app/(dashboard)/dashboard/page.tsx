@@ -22,6 +22,9 @@ import {
   Clock,
   Bell,
   Phone,
+  AlertTriangle,
+  Receipt,
+  ShoppingCart,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { collection, query, where, getDocs, getCountFromServer } from "firebase/firestore";
@@ -112,6 +115,7 @@ const fetchDashboardOperational = async () => {
     aptTodaySnap,
     admitActiveSnap,
     boardingActiveSnap,
+    groomingTodaySnap,
     opdDocs,
     vacDocs,
     paraDocs,
@@ -129,6 +133,7 @@ const fetchDashboardOperational = async () => {
     getDocs(query(collection(db, "appointments"), where("date", "==", todayStr))),
     getDocs(query(collection(db, "admit_records"), where("status", "==", "กำลังรักษา"))),
     getDocs(query(collection(db, "hotel_bookings"), where("status", "==", "เช็คอินแล้ว"))),
+    getDocs(query(collection(db, "grooming_queues"), where("bookingDate", "==", todayStr))),
     getDocs(query(collection(db, "opd_records"), where("createdAt", ">=", thirtyDaysIso))),
     getDocs(query(collection(db, "vaccinations"), where("createdAt", ">=", thirtyDaysIso))),
     getDocs(query(collection(db, "parasite_preventions"), where("createdAt", ">=", thirtyDaysIso))),
@@ -211,6 +216,7 @@ const fetchDashboardOperational = async () => {
     rawAppointments: aptTodaySnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
     rawAdmits: admitActiveSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
     rawBoardings: boardingActiveSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
+    rawGroomings: groomingTodaySnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
     rawDueReminders: [
       ...vacDueSnap.docs.map((d) => ({
         id: `vac-${d.id}`,
@@ -236,7 +242,10 @@ const fetchTodayLoyverseRevenue = async () => {
     const res = await fetch("/api/loyverse/receipts");
     if (!res.ok) return null;
     const data = await res.json();
-    return data.totalRevenue ?? 0;
+    return {
+      totalRevenue: data.totalRevenue ?? 0,
+      receiptCount: Array.isArray(data.receipts) ? data.receipts.length : 0,
+    };
   } catch {
     return null;
   }
@@ -274,6 +283,8 @@ export default function DashboardPage() {
   const petStats = useMemo(() => {
     const stats = {
       total: directory?.pets.length || 0,
+      active: 0,
+      deceased: 0,
       dogs: 0,
       cats: 0,
       male: 0,
@@ -289,6 +300,9 @@ export default function DashboardPage() {
     const currentYear = new Date().getFullYear();
 
     for (const p of directory.pets) {
+      if (p.status === "เสียชีวิตแล้ว") stats.deceased++;
+      else stats.active++;
+
       if (p.species === "สุนัข") stats.dogs++;
       else if (p.species === "แมว") stats.cats++;
 
@@ -318,7 +332,16 @@ export default function DashboardPage() {
 
   // Resolve today's agenda & due reminders via O(1) Map lookup
   const agenda = useMemo(() => {
-    if (!ops || !directory) return { appointments: [], admits: [], boardings: [], reminders: [] };
+    if (!ops || !directory) {
+      return {
+        appointments: [],
+        admits: [],
+        boardings: [],
+        groomings: [],
+        reminders: [],
+        alerts: { dueCheckoutToday: 0, overdueReminders: 0 },
+      };
+    }
     const todayStr = format(new Date(), "yyyy-MM-dd");
 
     const appointments = ops.rawAppointments
@@ -334,6 +357,7 @@ export default function DashboardPage() {
           ownerId: owner?.id || null,
           type: a.type || "นัดหมาย",
           time: a.time || "-",
+          status: a.status || "ยืนยันแล้ว",
         };
       })
       .sort((a: any, b: any) => a.time.localeCompare(b.time));
@@ -341,6 +365,7 @@ export default function DashboardPage() {
     const admits = ops.rawAdmits.map((ad: any) => {
       const pet = directory.petsMap.get(ad.petId);
       const owner = pet ? directory.ownersMap.get(pet.ownerId) : undefined;
+      const admitDate = ad.admitDate || "-";
       return {
         id: ad.id,
         petName: pet?.name || "ไม่ทราบชื่อ",
@@ -349,7 +374,10 @@ export default function DashboardPage() {
         ownerName: owner?.name || "ไม่ทราบ",
         ownerId: owner?.id || null,
         reason: ad.symptoms || ad.reason || "แอดมิท",
+        medications: ad.medications || "",
         room: ad.cageNumber || ad.room || "-",
+        daysAdmitted: calculateDays(admitDate, todayStr),
+        hasHotel: Boolean(ad.hotelBookingId),
       };
     });
 
@@ -358,6 +386,7 @@ export default function DashboardPage() {
         const pet = directory.petsMap.get(b.petId);
         const owner = pet ? directory.ownersMap.get(pet.ownerId) : undefined;
         const checkIn = b.checkIn || "-";
+        const checkOut = b.checkOut || "-";
         const daysStayed = calculateDays(checkIn, todayStr);
         return {
           id: b.id,
@@ -368,14 +397,36 @@ export default function DashboardPage() {
           ownerId: owner?.id || null,
           room: b.roomNumber || "-",
           checkIn,
-          checkOut: b.checkOut || "-",
+          checkOut,
           daysStayed,
+          isDueToday: checkOut === todayStr,
+          isOverdueOut: checkOut !== "-" && checkOut < todayStr,
           isAdmitLinked: Boolean(b.isAdmitLinked || b.admitId),
         };
       })
       .sort((a: any, b: any) => b.daysStayed - a.daysStayed);
 
+    const groomings = (ops.rawGroomings || []).map((g: any) => {
+      const pet = directory.petsMap.get(g.petId);
+      const owner = pet ? directory.ownersMap.get(pet.ownerId) : undefined;
+      return {
+        id: g.id,
+        petName: pet?.name || g.petName || "ไม่ทราบชื่อ",
+        petSpecies: pet?.species || "สุนัข",
+        petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
+        ownerName: owner?.name || g.ownerName || "ไม่ทราบ",
+        ownerId: owner?.id || null,
+        service: g.serviceType || g.service || "อาบน้ำตัดขน",
+        time: g.bookingTime || g.time || "-",
+        status: g.status || "รอคิว",
+      };
+    });
+
     const reminders = (ops.rawDueReminders || [])
+      .filter((r: any) => {
+        const pet = directory.petsMap.get(r.petId);
+        return pet?.status !== "เสียชีวิตแล้ว";
+      })
       .map((r: any) => {
         const pet = directory.petsMap.get(r.petId);
         const owner = pet ? directory.ownersMap.get(pet.ownerId) : undefined;
@@ -395,7 +446,17 @@ export default function DashboardPage() {
       })
       .sort((a: any, b: any) => a.dueDate.localeCompare(b.dueDate));
 
-    return { appointments, admits, boardings, reminders };
+    const dueCheckoutToday = boardings.filter((b: any) => b.isDueToday || b.isOverdueOut).length;
+    const overdueReminders = reminders.filter((r: any) => r.isOverdue).length;
+
+    return {
+      appointments,
+      admits,
+      boardings,
+      groomings,
+      reminders,
+      alerts: { dueCheckoutToday, overdueReminders },
+    };
   }, [ops, directory]);
 
   const formattedDate = useMemo(() => {
@@ -409,9 +470,11 @@ export default function DashboardPage() {
 
   const revenueDisplay = revLoading
     ? "..."
-    : todayRevenue && todayRevenue > 0
-      ? `฿${new Intl.NumberFormat("th-TH").format(todayRevenue)}`
+    : todayRevenue && todayRevenue.totalRevenue > 0
+      ? `฿${new Intl.NumberFormat("th-TH").format(todayRevenue.totalRevenue)}`
       : "฿0";
+
+  const receiptCount = revLoading ? "-" : todayRevenue?.receiptCount ?? 0;
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -427,6 +490,13 @@ export default function DashboardPage() {
               <Search size={15} />
               ค้นหา
             </button>
+            <Link
+              href="/pos"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors"
+            >
+              <ShoppingCart size={16} className="text-blue-600" />
+              <span>คิดเงิน POS</span>
+            </Link>
             <Link
               href="/patients/register"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors"
@@ -446,6 +516,28 @@ export default function DashboardPage() {
       />
 
       <div className="w-full px-4 sm:px-6 lg:px-8 py-5 space-y-5">
+        {/* Urgent Action Alert Strip */}
+        {!opsLoading && (agenda.alerts.dueCheckoutToday > 0 || agenda.alerts.overdueReminders > 0) && (
+          <div className="flex flex-wrap items-center gap-2.5 px-4 py-3 rounded-2xl bg-amber-50/90 border border-amber-200/80 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-bold text-amber-800">
+              <AlertTriangle size={15} className="text-amber-600 shrink-0" />
+              รายการต้องติดตามวันนี้:
+            </span>
+            {agenda.alerts.dueCheckoutToday > 0 && (
+              <Link
+                href="/hotel"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-orange-700 font-semibold border border-orange-200 hover:bg-orange-50 transition-colors"
+              >
+                <Home size={13} /> ครบกำหนดเช็คเอาท์ {agenda.alerts.dueCheckoutToday} ตัว
+              </Link>
+            )}
+            {agenda.alerts.overdueReminders > 0 && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-red-700 font-semibold border border-red-200">
+                <Bell size={13} /> วัคซีน/ปรสิตเกินกำหนด {agenda.alerts.overdueReminders} รายการ
+              </span>
+            )}
+          </div>
+        )}
         {/* KPI Metric Grid */}
         <section>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
@@ -492,7 +584,11 @@ export default function DashboardPage() {
             <StatCard
               title="โรงแรมแมว (เข้าพัก)"
               value={opsLoading ? "-" : ops?.counts.boarding ?? 0}
-              subtitle="สถานะเช็คอินแล้ว"
+              subtitle={
+                agenda.alerts.dueCheckoutToday > 0
+                  ? `ครบกำหนดออกวันนี้ ${agenda.alerts.dueCheckoutToday} ตัว`
+                  : "สถานะเช็คอินแล้ว"
+              }
               icon={Home}
               colorScheme="orange"
               onClick={() => router.push("/hotel")}
@@ -508,7 +604,7 @@ export default function DashboardPage() {
             <StatCard
               title="ยอดขายวันนี้ (Loyverse)"
               value={revenueDisplay}
-              subtitle="ดูรายละเอียดบิล"
+              subtitle={revLoading ? "กำลังโหลดบิล..." : `${receiptCount} บิลวันนี้ • ดูรายละเอียด`}
               icon={DollarSign}
               colorScheme="mint"
               onClick={() => router.push("/sales")}
@@ -518,11 +614,11 @@ export default function DashboardPage() {
 
         {/* Main 2-Column Enterprise Content */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left 8 columns: 7-day trend + Demographics */}
-          <div className="lg:col-span-8 space-y-5">
+          {/* Left 7 columns: 7-day trend + Grooming Today + Demographics */}
+          <div className="lg:col-span-7 space-y-5">
             {/* 7-Day Trend Chart */}
             <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
-              <div className="flex items-center justify-between mb-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">สถิติการให้บริการย้อนหลัง 7 วัน</h2>
                   <p className="text-xs text-slate-500 mt-0.5">เปรียบเทียบจำนวนเคส OPD, วัคซีน, ปรสิต และอาบน้ำตัดขน</p>
@@ -533,6 +629,12 @@ export default function DashboardPage() {
                 >
                   รายงานเต็ม <ArrowUpRight size={14} />
                 </Link>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 mb-3 text-[11px] font-semibold text-slate-600">
+                <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-blue-500" />OPD</span>
+                <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />วัคซีน</span>
+                <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-amber-500" />ปรสิต</span>
+                <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-violet-500" />อาบน้ำตัดขน</span>
               </div>
 
               <div className="h-64 w-full">
@@ -572,13 +674,78 @@ export default function DashboardPage() {
               </div>
             </div>
 
+            {/* Today's Grooming Queue */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
+              <div className="flex items-center justify-between mb-3.5">
+                <div className="flex items-center gap-2">
+                  <Scissors size={16} className="text-purple-600" />
+                  <h2 className="text-sm font-bold text-slate-900">คิวอาบน้ำตัดขนวันนี้</h2>
+                  <span className="px-2 py-0.5 text-[11px] font-bold bg-purple-50 text-purple-700 rounded-full tabular-nums">
+                    {agenda.groomings.length}
+                  </span>
+                </div>
+                <Link href="/grooming" className="text-xs font-semibold text-purple-700 hover:text-purple-800 inline-flex items-center gap-1">
+                  จัดการคิว <ArrowUpRight size={14} />
+                </Link>
+              </div>
+
+              {opsLoading ? (
+                <div className="space-y-2">
+                  {[...Array(2)].map((_, i) => (
+                    <div key={i} className="h-12 rounded-xl bg-slate-50 animate-pulse" />
+                  ))}
+                </div>
+              ) : agenda.groomings.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {agenda.groomings.slice(0, 6).map((g: any) => (
+                    <Link
+                      key={g.id}
+                      href="/grooming"
+                      className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-slate-50/80 hover:bg-purple-50/50 border border-slate-100 transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <PetAvatar
+                          imageUrl={g.petImageUrl}
+                          name={g.petName}
+                          species={g.petSpecies}
+                          bgClass="bg-purple-50"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 truncate">{g.petName}</p>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {g.ownerName} • {g.service}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                          g.status === "เสร็จสิ้น" || g.status === "เสร็จแล้ว"
+                            ? "bg-mint-50 text-mint-700"
+                            : g.status === "กำลังอาบ" || g.status === "กำลังทำ"
+                              ? "bg-blue-50 text-blue-700"
+                              : "bg-purple-100 text-purple-700"
+                        }`}
+                      >
+                        {g.status}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-6 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+                  ไม่มีคิวอาบน้ำตัดขนในวันนี้
+                </div>
+              )}
+            </div>
+
             {/* Pet Demographics Overview */}
             <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">ฐานข้อมูลสัตว์เลี้ยงในระบบ</h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    ลูกค้าทั้งหมด {directory?.owners.length ?? "-"} ราย • สัตว์เลี้ยงทั้งหมด {petStats.total} ตัว
+                    ลูกค้า {directory?.owners.length ?? "-"} ราย • สัตว์เลี้ยง {petStats.active} ตัว
+                    {petStats.deceased > 0 ? ` (เสียชีวิตแล้ว ${petStats.deceased} ตัว)` : ""}
                   </p>
                 </div>
                 <Link
@@ -636,64 +803,8 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* Right 4 columns: Today's Agenda + Active Admits */}
-          <div className="lg:col-span-4 space-y-5">
-            {/* Appointments Today */}
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
-              <div className="flex items-center justify-between mb-3.5">
-                <div className="flex items-center gap-2">
-                  <Calendar size={16} className="text-mint-600" />
-                  <h2 className="text-sm font-bold text-slate-900">นัดหมายวันนี้</h2>
-                  <span className="px-2 py-0.5 text-[11px] font-bold bg-mint-50 text-mint-700 rounded-full tabular-nums">
-                    {agenda.appointments.length}
-                  </span>
-                </div>
-                <Link href="/appointments" className="text-xs font-semibold text-slate-500 hover:text-slate-900">
-                  ทั้งหมด
-                </Link>
-              </div>
-
-              {opsLoading ? (
-                <div className="space-y-2.5">
-                  {[...Array(3)].map((_, i) => (
-                    <div key={i} className="h-14 rounded-xl bg-slate-50 animate-pulse" />
-                  ))}
-                </div>
-              ) : agenda.appointments.length > 0 ? (
-                <div className="divide-y divide-slate-100">
-                  {agenda.appointments.slice(0, 6).map((apt: any) => (
-                    <Link
-                      key={apt.id}
-                      href={apt.ownerId ? `/patients/${apt.ownerId}` : "/appointments"}
-                      className="flex items-center justify-between gap-3 py-2.5 hover:bg-slate-50 -mx-2 px-2 rounded-lg transition-colors"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <PetAvatar
-                          imageUrl={apt.petImageUrl}
-                          name={apt.petName}
-                          species={apt.petSpecies}
-                          bgClass="bg-mint-50"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900 truncate">{apt.petName}</p>
-                          <p className="text-xs text-slate-500 truncate">
-                            {apt.ownerName} • {apt.type}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="shrink-0 text-xs font-semibold text-mint-700 bg-mint-50 px-2.5 py-1 rounded-lg tabular-nums">
-                        {apt.time}
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              ) : (
-                <div className="py-8 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
-                  ไม่มีคิวนัดหมายในวันนี้
-                </div>
-              )}
-            </div>
-
+          {/* Right 5 columns: Admit + Boarding + Appointments + Reminders */}
+          <div className="lg:col-span-5 space-y-5">
             {/* Active Admits */}
             <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
               <div className="flex items-center justify-between mb-3.5">
@@ -731,15 +842,30 @@ export default function DashboardPage() {
                           bgClass="bg-red-50"
                         />
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900 truncate">{ad.petName}</p>
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-sm font-semibold text-slate-900 truncate">{ad.petName}</p>
+                            {ad.hasHotel && (
+                              <span className="shrink-0 px-1.5 py-0.5 text-[10px] font-bold bg-orange-50 text-orange-700 rounded">
+                                ฝากเลี้ยง
+                              </span>
+                            )}
+                          </div>
                           <p className="text-xs text-slate-500 truncate">
                             {ad.ownerName} • {ad.reason}
+                            {ad.medications ? ` • ${ad.medications}` : ""}
                           </p>
                         </div>
                       </div>
-                      <span className="shrink-0 text-xs font-semibold text-red-700 bg-red-50 px-2.5 py-1 rounded-lg">
-                        กรง {ad.room}
-                      </span>
+                      <div className="shrink-0 text-right">
+                        <span className="inline-block text-xs font-semibold text-red-700 bg-red-50 px-2.5 py-1 rounded-lg">
+                          กรง {ad.room}
+                        </span>
+                        {ad.daysAdmitted > 0 && (
+                          <p className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
+                            {ad.daysAdmitted} วัน
+                          </p>
+                        )}
+                      </div>
                     </Link>
                   ))}
                 </div>
@@ -794,6 +920,11 @@ export default function DashboardPage() {
                                 Admit
                               </span>
                             )}
+                            {(b.isDueToday || b.isOverdueOut) && (
+                              <span className="shrink-0 px-1.5 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800 rounded">
+                                {b.isOverdueOut ? "เลยกำหนดออก" : "ออกวันนี้"}
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs text-slate-500 truncate">
                             {b.ownerName} • ห้อง {b.room} • เข้า {b.checkIn}
@@ -809,6 +940,62 @@ export default function DashboardPage() {
               ) : (
                 <div className="py-8 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
                   ไม่มีสัตว์เลี้ยงฝากเลี้ยงในขณะนี้
+                </div>
+              )}
+            </div>
+
+            {/* Appointments Today */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
+              <div className="flex items-center justify-between mb-3.5">
+                <div className="flex items-center gap-2">
+                  <Calendar size={16} className="text-mint-600" />
+                  <h2 className="text-sm font-bold text-slate-900">นัดหมายวันนี้</h2>
+                  <span className="px-2 py-0.5 text-[11px] font-bold bg-mint-50 text-mint-700 rounded-full tabular-nums">
+                    {agenda.appointments.length}
+                  </span>
+                </div>
+                <Link href="/appointments" className="text-xs font-semibold text-slate-500 hover:text-slate-900">
+                  ทั้งหมด
+                </Link>
+              </div>
+
+              {opsLoading ? (
+                <div className="space-y-2.5">
+                  {[...Array(3)].map((_, i) => (
+                    <div key={i} className="h-14 rounded-xl bg-slate-50 animate-pulse" />
+                  ))}
+                </div>
+              ) : agenda.appointments.length > 0 ? (
+                <div className="divide-y divide-slate-100">
+                  {agenda.appointments.slice(0, 6).map((apt: any) => (
+                    <Link
+                      key={apt.id}
+                      href={apt.ownerId ? `/patients/${apt.ownerId}` : "/appointments"}
+                      className="flex items-center justify-between gap-3 py-2.5 hover:bg-slate-50 -mx-2 px-2 rounded-lg transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <PetAvatar
+                          imageUrl={apt.petImageUrl}
+                          name={apt.petName}
+                          species={apt.petSpecies}
+                          bgClass="bg-mint-50"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 truncate">{apt.petName}</p>
+                          <p className="text-xs text-slate-500 truncate">
+                            {apt.ownerName} • {apt.type}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-xs font-semibold text-mint-700 bg-mint-50 px-2.5 py-1 rounded-lg tabular-nums">
+                        {apt.time}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-8 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+                  ไม่มีคิวนัดหมายในวันนี้
                 </div>
               )}
             </div>
