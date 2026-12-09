@@ -39,7 +39,7 @@ const STATUS_BADGE: Record<string, string> = {
 export default function AppointmentsPage() {
   const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
-  const [filterDate, setFilterDate] = useState("ทั้งหมด");
+  const [filterDate, setFilterDate] = useState("วันนี้");
   const [statusFilter, setStatusFilter] = useState("ทั้งหมด");
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
   const [itemsPerPage, setItemsPerPage] = useState(20);

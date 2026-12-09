@@ -21,6 +21,7 @@ const petFormSchema = z.object({
   color: z.string().optional().default(""),
   sex: z.string().optional().default(""),
   sterilization: z.string().optional().default(""),
+  status: z.string().optional().default("มีชีวิต"),
   weight: z.union([z.string(), z.number()]).optional().transform((v) => (v == null ? "" : String(v))),
   photoUrl: z.string().optional().default(""),
   ownerId: z.string().min(1, "กรุณาระบุเจ้าของ"),
@@ -75,6 +76,7 @@ export default function EditPetPage({ params }: { params: Promise<{ petId: strin
         color: pet.color != null ? String(pet.color) : "",
         sex: pet.sex != null ? String(pet.sex) : "",
         sterilization: pet.sterilization != null ? String(pet.sterilization) : "",
+        status: pet.status != null && pet.status !== "" ? String(pet.status) : "มีชีวิต",
         weight: pet.weight != null ? String(pet.weight) : "",
         photoUrl: pet.photoUrl || pet.imageUrl || "",
         ownerId: pet.ownerId != null ? String(pet.ownerId) : "",
@@ -114,6 +116,7 @@ export default function EditPetPage({ params }: { params: Promise<{ petId: strin
         color: String(data.color || ""),
         sex: String(data.sex || ""),
         sterilization: String(data.sterilization || ""),
+        status: String(data.status || "มีชีวิต"),
         weight: data.weight != null ? String(data.weight) : "",
         ownerId: targetOwnerId,
         photoUrl: petPhotoUrl,
@@ -284,14 +287,26 @@ export default function EditPetPage({ params }: { params: Promise<{ petId: strin
               </div>
             </div>
 
-            <div>
-              <label className="block text-sm font-bold text-gray-800 mb-1">น้ำหนัก (กิโลกรัม)</label>
-              <input 
-                {...register("weight")}
-                type="text" 
-                className="w-full p-3 border border-gray-300 rounded-xl bg-gray-50 text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500 transition-colors"
-                placeholder="เช่น 5.2"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-bold text-gray-800 mb-1">น้ำหนัก (กิโลกรัม)</label>
+                <input 
+                  {...register("weight")}
+                  type="text" 
+                  className="w-full p-3 border border-gray-300 rounded-xl bg-gray-50 text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500 transition-colors"
+                  placeholder="เช่น 5.2"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-gray-800 mb-1">สถานะสัตว์เลี้ยง</label>
+                <select
+                  {...register("status")}
+                  className="w-full p-3 border border-gray-300 rounded-xl bg-gray-50 text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500 transition-colors"
+                >
+                  <option value="มีชีวิต">ยังมีชีวิตอยู่</option>
+                  <option value="เสียชีวิตแล้ว">เสียชีวิตแล้ว</option>
+                </select>
+              </div>
             </div>
           </section>
 

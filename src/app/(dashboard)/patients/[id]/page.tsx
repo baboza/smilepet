@@ -237,6 +237,7 @@ const fetchOwnerProfile = async (id: string) => {
         color: data.color || "-",
         sex: data.sex || "-",
         sterilization: data.sterilization || "-",
+        status: data.status || "มีชีวิต",
         weight: latestWeight,
         weightDate: latestWeightDate,
         photoUrl: data.imageUrl || data.photoUrl || "",
@@ -450,9 +451,16 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <h4 className="text-sm font-bold text-slate-900 truncate">
-                                {pet.name}
-                              </h4>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <h4 className="text-sm font-bold text-slate-900 truncate">
+                                  {pet.name}
+                                </h4>
+                                {pet.status === "เสียชีวิตแล้ว" && (
+                                  <span className="shrink-0 px-2 py-0.5 text-[10px] font-bold bg-slate-200 text-slate-700 rounded-full">
+                                    เสียชีวิตแล้ว
+                                  </span>
+                                )}
+                              </div>
                               <p className="text-xs text-slate-500 truncate">
                                 {pet.species} • {pet.breed}
                               </p>

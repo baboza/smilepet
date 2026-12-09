@@ -298,13 +298,19 @@ export default function PatientsPage() {
                               owner.pets.map((pet) => (
                                 <span
                                   key={pet.id}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100/90 text-slate-800 border border-slate-200/60"
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border ${
+                                    pet.status === "เสียชีวิตแล้ว"
+                                      ? "bg-slate-200/70 text-slate-500 border-slate-300/80"
+                                      : "bg-slate-100/90 text-slate-800 border-slate-200/60"
+                                  }`}
                                 >
                                   {pet.imageUrl || pet.photoUrl ? (
                                     <img
                                       src={pet.imageUrl || pet.photoUrl}
                                       alt={pet.name}
-                                      className="w-4 h-4 rounded-full object-cover"
+                                      className={`w-4 h-4 rounded-full object-cover ${
+                                        pet.status === "เสียชีวิตแล้ว" ? "grayscale" : ""
+                                      }`}
                                     />
                                   ) : (
                                     <span>{pet.species === "แมว" ? "🐱" : "🐶"}</span>
@@ -313,6 +319,11 @@ export default function PatientsPage() {
                                   {pet.breed && pet.breed !== "-" && (
                                     <span className="text-[10px] text-slate-400 hidden xl:inline">
                                       ({pet.breed})
+                                    </span>
+                                  )}
+                                  {pet.status === "เสียชีวิตแล้ว" && (
+                                    <span className="text-[10px] font-semibold text-slate-500">
+                                      (เสียชีวิตแล้ว)
                                     </span>
                                   )}
                                 </span>

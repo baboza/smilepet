@@ -19,6 +19,7 @@ export interface PetRecord {
   breed?: string;
   sex?: string;
   sterilization?: string;
+  status?: string;
   birthDate?: string;
   weight?: string;
   color?: string;
