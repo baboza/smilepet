@@ -1,13 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, Search, Plus, Save } from "lucide-react";
+import { ArrowLeft, Search, Plus, Save, Home } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { db } from "@/lib/firebase/config";
-import { collection, getDocs, addDoc } from "firebase/firestore";
+import { collection, getDocs, addDoc, updateDoc, doc, query, where } from "firebase/firestore";
+
+const getLocalDate = () => {
+  const now = new Date();
+  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+  return now.toISOString().split("T")[0];
+};
 
 export default function NewAdmitPage() {
   const router = useRouter();
@@ -15,12 +21,16 @@ export default function NewAdmitPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPet, setSelectedPet] = useState<any>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [linkHotel, setLinkHotel] = useState(true);
 
   const { register, handleSubmit } = useForm({
     defaultValues: {
       cageNumber: "",
       symptoms: "",
       medications: "",
+      dailyBoardingRate: "300",
+      expectedCheckOut: "",
+      food: "",
     }
   });
 
@@ -58,19 +68,62 @@ export default function NewAdmitPage() {
     setIsSubmitting(true);
     try {
       const now = new Date();
-      await addDoc(collection(db, "admit_records"), {
+      const today = getLocalDate();
+      let hotelBookingId: string | null = null;
+
+      if (linkHotel) {
+        // Check if this pet already has an active hotel booking
+        const activeHotelSnap = await getDocs(
+          query(
+            collection(db, "hotel_bookings"),
+            where("petId", "==", selectedPet.id),
+            where("status", "==", "เช็คอินแล้ว")
+          )
+        );
+
+        if (!activeHotelSnap.empty) {
+          hotelBookingId = activeHotelSnap.docs[0].id;
+        } else {
+          const hotelDoc = await addDoc(collection(db, "hotel_bookings"), {
+            petId: selectedPet.id,
+            roomNumber: data.cageNumber || "Admit",
+            checkIn: today,
+            checkOut: data.expectedCheckOut || today,
+            food: data.food || "",
+            medicine: data.medications || "",
+            medTime: "",
+            dailyRate: Number(data.dailyBoardingRate) || 0,
+            isAdmitLinked: true,
+            status: "เช็คอินแล้ว",
+            createdAt: now.toISOString(),
+          });
+          hotelBookingId = hotelDoc.id;
+        }
+      }
+
+      const admitDoc = await addDoc(collection(db, "admit_records"), {
         petId: selectedPet.id,
         cageNumber: data.cageNumber,
         symptoms: data.symptoms,
         medications: data.medications,
-        admitDate: now.toISOString().split("T")[0],
+        admitDate: today,
+        dailyBoardingRate: Number(data.dailyBoardingRate) || 0,
+        hotelBookingId,
         status: "กำลังรักษา",
         createdAt: now.toISOString(),
       });
-      
+
+      if (hotelBookingId) {
+        await updateDoc(doc(db, "hotel_bookings", hotelBookingId), {
+          admitId: admitDoc.id,
+          isAdmitLinked: true,
+        });
+      }
+
       queryClient.invalidateQueries({ queryKey: ["admitRecords"] });
+      queryClient.invalidateQueries({ queryKey: ["hotelCats"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard-operational"] });
-      alert("รับแอดมิทเรียบร้อยแล้ว");
+      alert(linkHotel ? "รับแอดมิทและเชื่อมรายการฝากเลี้ยงเรียบร้อยแล้ว" : "รับแอดมิทเรียบร้อยแล้ว");
       router.push("/admit");
     } catch (error) {
       console.error(error);
@@ -213,9 +266,59 @@ export default function NewAdmitPage() {
                   {...register("medications")}
                   rows={2}
                   className="w-full p-3 border border-gray-200 rounded-xl bg-gray-50 text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-red-500 transition-colors resize-none"
-                  placeholder="เช่น ให้น้ำเกลือ, ป้อนยาฆ่าเชื้อเช้า-เย็น"
+                  placeholder="เช่น ให้น้ำเกลือ, ป้อนยาฆ่าเชื้อเช้า-เย็น, ฉีดยา GS"
                 />
               </div>
+            </section>
+
+            {/* Step 3: Link with Boarding / Hotel */}
+            <section className="bg-white p-5 rounded-2xl shadow-sm border border-orange-100 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Home size={18} className="text-orange-500" />
+                  <div>
+                    <h2 className="font-bold text-gray-900 text-sm">เชื่อมรายการฝากเลี้ยง (คิดค่าฝาก)</h2>
+                    <p className="text-xs text-gray-500">สร้าง/เชื่อมรายการในหน้าโรงแรมแมวเพื่อคิดค่าฝากเลี้ยงและบันทึกอาการรายวัน</p>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={linkHotel}
+                  onChange={(e) => setLinkHotel(e.target.checked)}
+                  className="w-5 h-5 accent-orange-600 rounded cursor-pointer"
+                />
+              </div>
+
+              {linkHotel && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-gray-100">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">ค่าฝากเลี้ยง / วัน (บาท)</label>
+                    <input
+                      type="number"
+                      {...register("dailyBoardingRate")}
+                      className="w-full p-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50 text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500"
+                      placeholder="300"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">วันคาดว่าจะกลับบ้าน (ไม่บังคับ)</label>
+                    <input
+                      type="date"
+                      {...register("expectedCheckOut")}
+                      className="w-full p-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50 text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-gray-700 mb-1">อาหาร / หมายเหตุการฝากเลี้ยง (ถ้ามี)</label>
+                    <input
+                      type="text"
+                      {...register("food")}
+                      className="w-full p-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50 text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500"
+                      placeholder="เช่น อาหารของเจ้าของ, ทานวันละ 2 มื้อ"
+                    />
+                  </div>
+                </div>
+              )}
             </section>
 
             <button 

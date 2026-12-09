@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   Clock,
   ClipboardList,
+  HeartPulse,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collection, getDocs, query, orderBy, doc, updateDoc } from "firebase/firestore";
@@ -92,6 +93,7 @@ export default function HotelPage() {
         totalCost: data.totalCost || null,
         status: data.status || "เช็คอินแล้ว",
         isDueToday: (data.status || "เช็คอินแล้ว") === "เช็คอินแล้ว" && checkOut === todayStr,
+        isAdmitLinked: Boolean(data.isAdmitLinked || data.admitId),
       };
     });
   }, [rawBookings, directory, todayStr]);
@@ -266,9 +268,19 @@ export default function HotelPage() {
                   {paginated.map((cat) => (
                     <tr key={cat.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3.5 px-5 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-orange-50 text-orange-700 border border-orange-200/80">
-                          <Home size={13} /> ห้อง {cat.room}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-orange-50 text-orange-700 border border-orange-200/80">
+                            <Home size={13} /> ห้อง {cat.room}
+                          </span>
+                          {cat.isAdmitLinked && (
+                            <Link
+                              href="/admit"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-red-50 text-red-700 hover:bg-red-100 border border-red-200/80 transition-colors"
+                            >
+                              <HeartPulse size={11} /> เคส Admit
+                            </Link>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3.5 px-4">

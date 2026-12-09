@@ -10,18 +10,19 @@ import { useState, useRef, useEffect, use } from "react";
 import { uploadImage } from "@/lib/firebase/storage";
 import { db } from "@/lib/firebase/config";
 import { collection, doc, getDoc, getDocs, updateDoc } from "firebase/firestore";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { QUERY_KEYS } from "@/lib/queries";
 
 const petFormSchema = z.object({
   name: z.string().min(1, "กรุณาระบุชื่อสัตว์เลี้ยง"),
   species: z.string().min(1, "กรุณาระบุชนิด (เช่น หมา, แมว)"),
-  breed: z.string().optional(),
-  birthDate: z.string().optional(),
-  color: z.string().optional(),
-  sex: z.string().optional(),
-  sterilization: z.string().optional(),
-  weight: z.string().optional(),
-  photoUrl: z.string().optional(),
+  breed: z.string().optional().default(""),
+  birthDate: z.string().optional().default(""),
+  color: z.string().optional().default(""),
+  sex: z.string().optional().default(""),
+  sterilization: z.string().optional().default(""),
+  weight: z.union([z.string(), z.number()]).optional().transform((v) => (v == null ? "" : String(v))),
+  photoUrl: z.string().optional().default(""),
   ownerId: z.string().min(1, "กรุณาระบุเจ้าของ"),
 });
 
@@ -43,6 +44,7 @@ export default function EditPetPage({ params }: { params: Promise<{ petId: strin
   const unwrappedParams = use(params);
   const petId = unwrappedParams.petId;
   const router = useRouter();
+  const queryClient = useQueryClient();
   
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [petImageFile, setPetImageFile] = useState<File | null>(null);
@@ -66,21 +68,22 @@ export default function EditPetPage({ params }: { params: Promise<{ petId: strin
   useEffect(() => {
     if (pet) {
       reset({
-        name: pet.name || "",
-        species: pet.species || "",
-        breed: pet.breed || "",
-        birthDate: pet.birthDate || "",
-        color: pet.color || "",
-        sex: pet.sex || "",
-        sterilization: pet.sterilization || "",
-        weight: pet.weight || "",
-        ownerId: pet.ownerId || "",
+        name: pet.name != null ? String(pet.name) : "",
+        species: pet.species != null ? String(pet.species) : "",
+        breed: pet.breed != null ? String(pet.breed) : "",
+        birthDate: pet.birthDate != null ? String(pet.birthDate) : "",
+        color: pet.color != null ? String(pet.color) : "",
+        sex: pet.sex != null ? String(pet.sex) : "",
+        sterilization: pet.sterilization != null ? String(pet.sterilization) : "",
+        weight: pet.weight != null ? String(pet.weight) : "",
+        photoUrl: pet.photoUrl || pet.imageUrl || "",
+        ownerId: pet.ownerId != null ? String(pet.ownerId) : "",
       });
-      if (pet.photoUrl) {
-        setPetImagePreview(pet.photoUrl);
+      if (pet.photoUrl || pet.imageUrl) {
+        setPetImagePreview(pet.photoUrl || pet.imageUrl);
       }
     }
-  }, [pet, reset]);
+  }, [pet, owners, reset]);
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -94,34 +97,50 @@ export default function EditPetPage({ params }: { params: Promise<{ petId: strin
     if (!pet) return;
     setIsSubmitting(true);
     try {
-      let petPhotoUrl = pet.photoUrl || "";
+      let petPhotoUrl = pet.photoUrl || pet.imageUrl || "";
       
       if (petImageFile) {
         const path = `pets/${Date.now()}_${petImageFile.name}`;
         petPhotoUrl = await uploadImage(petImageFile, path);
       }
 
+      const targetOwnerId = data.ownerId || pet.ownerId || "";
+
       await updateDoc(doc(db, "pets", petId), {
-        name: data.name,
-        species: data.species,
-        breed: data.breed || "",
-        birthDate: data.birthDate || "",
-        color: data.color || "",
-        sex: data.sex || "",
-        sterilization: data.sterilization || "",
-        weight: data.weight || "",
-        ownerId: data.ownerId || pet.ownerId,
+        name: String(data.name || "").trim(),
+        species: String(data.species || ""),
+        breed: String(data.breed || ""),
+        birthDate: String(data.birthDate || ""),
+        color: String(data.color || ""),
+        sex: String(data.sex || ""),
+        sterilization: String(data.sterilization || ""),
+        weight: data.weight != null ? String(data.weight) : "",
+        ownerId: targetOwnerId,
         photoUrl: petPhotoUrl,
+        imageUrl: petPhotoUrl,
         updatedAt: new Date().toISOString()
       });
 
+      queryClient.invalidateQueries({ queryKey: ["pet", petId] });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.coreDirectory });
+
       // Navigate back to owner profile (new owner if changed)
-      router.push(`/patients/${data.ownerId || pet.ownerId}`);
-    } catch (error) {
-      console.error(error);
-      alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
+      router.push(targetOwnerId ? `/patients/${targetOwnerId}` : "/patients");
+    } catch (error: any) {
+      console.error("Update pet error:", error);
+      alert(`เกิดข้อผิดพลาดในการบันทึกข้อมูล: ${error?.message || "ไม่ทราบสาเหตุ"}`);
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const onInvalid = (formErrors: any) => {
+    console.error("Pet form validation errors:", formErrors);
+    const firstMsg = Object.values(formErrors)
+      .map((e: any) => e?.message)
+      .find(Boolean);
+    if (firstMsg) {
+      alert(`กรุณาตรวจสอบข้อมูล: ${firstMsg}`);
     }
   };
 
@@ -145,7 +164,7 @@ export default function EditPetPage({ params }: { params: Promise<{ petId: strin
       </div>
 
       <div className="p-4 space-y-4">
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form onSubmit={handleSubmit(onSubmit, onInvalid)} className="space-y-4">
           <section className="bg-white p-5 rounded-2xl shadow-sm border border-gray-200 space-y-4">
             <div className="flex items-center gap-2 text-gray-900 font-bold mb-2">
               <Dog size={18} className="text-orange-500" />

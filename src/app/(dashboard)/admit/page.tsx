@@ -16,9 +16,11 @@ import {
   ClipboardList,
   Activity,
   Stethoscope,
+  Home,
+  Link2,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { collection, getDocs, query, orderBy, doc, updateDoc } from "firebase/firestore";
+import { collection, getDocs, query, orderBy, doc, updateDoc, addDoc } from "firebase/firestore";
 
 import { db } from "@/lib/firebase/config";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -28,6 +30,11 @@ import { fetchCoreDirectory, QUERY_KEYS } from "@/lib/queries";
 
 const fetchRawAdmits = async () => {
   const snap = await getDocs(query(collection(db, "admit_records"), orderBy("createdAt", "desc")));
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
+};
+
+const fetchRawHotelBookings = async () => {
+  const snap = await getDocs(query(collection(db, "hotel_bookings"), orderBy("createdAt", "desc")));
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
 };
 
@@ -52,9 +59,13 @@ export default function AdmitPage() {
   const [statusFilter, setStatusFilter] = useState("กำลังรักษา");
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
   const [dischargeModalData, setDischargeModalData] = useState<any>(null);
-  const [totalCost, setTotalCost] = useState("");
+  const [dailyRate, setDailyRate] = useState("300");
+  const [boardingCost, setBoardingCost] = useState("");
+  const [treatmentCost, setTreatmentCost] = useState("");
+  const [alsoCheckoutHotel, setAlsoCheckoutHotel] = useState(true);
   const [dischargeDate, setDischargeDate] = useState(getLocalDate());
   const [dischargeNotes, setDischargeNotes] = useState("");
+  const [linkingId, setLinkingId] = useState<string | null>(null);
   const [itemsPerPage, setItemsPerPage] = useState(20);
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -70,6 +81,29 @@ export default function AdmitPage() {
     queryFn: fetchRawAdmits,
   });
 
+  const { data: rawHotelBookings, refetch: refetchHotel } = useQuery({
+    queryKey: ["hotelCats"],
+    queryFn: fetchRawHotelBookings,
+  });
+
+  const hotelById = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const h of rawHotelBookings || []) {
+      map.set(h.id, h);
+    }
+    return map;
+  }, [rawHotelBookings]);
+
+  const activeHotelByPetId = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const h of rawHotelBookings || []) {
+      if ((h.status || "เช็คอินแล้ว") === "เช็คอินแล้ว" && h.petId && !map.has(h.petId)) {
+        map.set(h.petId, h);
+      }
+    }
+    return map;
+  }, [rawHotelBookings]);
+
   const records = useMemo(() => {
     if (!rawRecords) return [];
     return rawRecords.map((data: any) => {
@@ -78,6 +112,11 @@ export default function AdmitPage() {
       const admitDate = data.admitDate || "-";
       const status = data.status || "กำลังรักษา";
       const days = calculateDays(admitDate, data.dischargeDate || todayStr);
+
+      const linkedHotel =
+        (data.hotelBookingId ? hotelById.get(data.hotelBookingId) : null) ||
+        (data.petId ? activeHotelByPetId.get(data.petId) : null) ||
+        null;
 
       return {
         id: data.id,
@@ -93,13 +132,19 @@ export default function AdmitPage() {
         medications: data.medications || "-",
         admitDate,
         dischargeDate: data.dischargeDate || null,
+        dailyBoardingRate: data.dailyBoardingRate ?? linkedHotel?.dailyRate ?? 300,
+        boardingCost: data.boardingCost || null,
+        treatmentCost: data.treatmentCost || null,
         totalCost: data.totalCost || null,
         days,
         isAdmittedToday: admitDate === todayStr,
         status,
+        hotelBookingId: linkedHotel?.id || data.hotelBookingId || null,
+        hotelStatus: linkedHotel?.status || null,
+        hotelRoom: linkedHotel?.roomNumber || null,
       };
     });
-  }, [rawRecords, directory, todayStr]);
+  }, [rawRecords, directory, todayStr, hotelById, activeHotelByPetId]);
 
   const stats = useMemo(() => {
     let activeCount = 0;
@@ -150,20 +195,90 @@ export default function AdmitPage() {
     }
   };
 
+  const openDischargeModal = (rec: any) => {
+    const today = getLocalDate();
+    const days = calculateDays(rec.admitDate, today);
+    const rate = Number(rec.dailyBoardingRate) || 300;
+    setDischargeModalData(rec);
+    setDischargeDate(today);
+    setDailyRate(String(rate));
+    setBoardingCost(String(days * rate));
+    setTreatmentCost("");
+    setAlsoCheckoutHotel(Boolean(rec.hotelBookingId && rec.hotelStatus === "เช็คอินแล้ว"));
+    setDischargeNotes("");
+  };
+
+  const handleLinkToHotel = async (rec: any) => {
+    if (!rec.petId) {
+      alert("ไม่พบข้อมูลสัตว์เลี้ยงสำหรับเชื่อมรายการฝากเลี้ยง");
+      return;
+    }
+    setLinkingId(rec.id);
+    try {
+      const now = new Date();
+      const checkInDate = rec.admitDate && rec.admitDate !== "-" ? rec.admitDate : getLocalDate();
+      const hotelDoc = await addDoc(collection(db, "hotel_bookings"), {
+        petId: rec.petId,
+        roomNumber: rec.cageNumber && rec.cageNumber !== "-" ? rec.cageNumber : "Admit",
+        checkIn: checkInDate,
+        checkOut: getLocalDate(),
+        food: "",
+        medicine: rec.medications !== "-" ? rec.medications : "",
+        medTime: "",
+        dailyRate: Number(rec.dailyBoardingRate) || 300,
+        admitId: rec.id,
+        isAdmitLinked: true,
+        status: rec.status === "กลับบ้านแล้ว" ? "เช็คเอาท์แล้ว" : "เช็คอินแล้ว",
+        createdAt: now.toISOString(),
+      });
+
+      await updateDoc(doc(db, "admit_records", rec.id), {
+        hotelBookingId: hotelDoc.id,
+      });
+
+      await Promise.all([refetch(), refetchHotel()]);
+      queryClient.invalidateQueries({ queryKey: ["hotelCats"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-operational"] });
+    } catch (error) {
+      console.error(error);
+      alert("เกิดข้อผิดพลาดในการเชื่อมรายการฝากเลี้ยง");
+    } finally {
+      setLinkingId(null);
+    }
+  };
+
   const handleDischargeSubmit = async () => {
     if (!dischargeModalData) return;
     try {
+      const bCost = Number(boardingCost) || 0;
+      const tCost = Number(treatmentCost) || 0;
+      const grandTotal = bCost + tCost;
+
       await updateDoc(doc(db, "admit_records", dischargeModalData.id), {
         status: "กลับบ้านแล้ว",
         dischargeDate,
-        totalCost: totalCost || "0",
+        dailyBoardingRate: Number(dailyRate) || 0,
+        boardingCost: String(bCost),
+        treatmentCost: String(tCost),
+        totalCost: String(grandTotal),
         dischargeNotes,
       });
+
+      if (alsoCheckoutHotel && dischargeModalData.hotelBookingId) {
+        await updateDoc(doc(db, "hotel_bookings", dischargeModalData.hotelBookingId), {
+          status: "เช็คเอาท์แล้ว",
+          actualCheckOut: dischargeDate,
+          totalCost: String(bCost),
+        });
+      }
+
       setDischargeModalData(null);
-      setTotalCost("");
+      setBoardingCost("");
+      setTreatmentCost("");
       setDischargeNotes("");
       setDischargeDate(getLocalDate());
-      refetch();
+      await Promise.all([refetch(), refetchHotel()]);
+      queryClient.invalidateQueries({ queryKey: ["hotelCats"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard-operational"] });
     } catch (error) {
       console.error(error);
@@ -275,9 +390,28 @@ export default function AdmitPage() {
                   {paginated.map((rec) => (
                     <tr key={rec.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3.5 px-5 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-red-50 text-red-700 border border-red-200/80">
-                          <HeartPulse size={13} /> กรง {rec.cageNumber}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-red-50 text-red-700 border border-red-200/80">
+                            <HeartPulse size={13} /> กรง {rec.cageNumber}
+                          </span>
+                          {rec.hotelBookingId ? (
+                            <Link
+                              href={`/hotel/${rec.hotelBookingId}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200/80 transition-colors"
+                              title="เปิดหน้าฝากเลี้ยง / บันทึกอาการรายวัน"
+                            >
+                              <Home size={11} /> ฝากเลี้ยง ({rec.hotelStatus || "เชื่อมแล้ว"})
+                            </Link>
+                          ) : (
+                            <button
+                              onClick={() => handleLinkToHotel(rec)}
+                              disabled={linkingId === rec.id}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-orange-50 hover:text-orange-700 border border-slate-200 transition-colors disabled:opacity-50"
+                            >
+                              <Link2 size={11} /> {linkingId === rec.id ? "กำลังเชื่อม..." : "เชื่อมฝากเลี้ยง"}
+                            </button>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3.5 px-4">
@@ -363,10 +497,7 @@ export default function AdmitPage() {
                             <button
                               onClick={() => {
                                 setOpenDropdownId(null);
-                                setDischargeModalData(rec);
-                                setDischargeDate(getLocalDate());
-                                setTotalCost("");
-                                setDischargeNotes("");
+                                openDischargeModal(rec);
                               }}
                               className="w-full text-left px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                             >
@@ -380,12 +511,7 @@ export default function AdmitPage() {
                         <div className="inline-flex items-center gap-1.5">
                           {rec.status === "กำลังรักษา" && (
                             <button
-                              onClick={() => {
-                                setDischargeModalData(rec);
-                                setDischargeDate(getLocalDate());
-                                setTotalCost("");
-                                setDischargeNotes("");
-                              }}
+                              onClick={() => openDischargeModal(rec)}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-600 hover:text-white transition-colors"
                             >
                               <LogOut size={13} /> จำหน่าย
@@ -459,18 +585,31 @@ export default function AdmitPage() {
                   </div>
 
                   <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
-                    <span className="inline-flex items-center gap-1 tabular-nums">
-                      <Calendar size={12} /> รับเข้า {rec.admitDate} ({rec.days} วัน)
-                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <Calendar size={12} /> รับเข้า {rec.admitDate} ({rec.days} วัน)
+                      </span>
+                      {rec.hotelBookingId ? (
+                        <Link
+                          href={`/hotel/${rec.hotelBookingId}`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-orange-50 text-orange-700 border border-orange-200/80"
+                        >
+                          <Home size={11} /> ฝากเลี้ยง
+                        </Link>
+                      ) : (
+                        <button
+                          onClick={() => handleLinkToHotel(rec)}
+                          disabled={linkingId === rec.id}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200"
+                        >
+                          <Link2 size={11} /> {linkingId === rec.id ? "กำลังเชื่อม..." : "เชื่อมฝากเลี้ยง"}
+                        </button>
+                      )}
+                    </div>
                     {rec.status === "กำลังรักษา" && (
                       <button
-                        onClick={() => {
-                          setDischargeModalData(rec);
-                          setDischargeDate(getLocalDate());
-                          setTotalCost("");
-                          setDischargeNotes("");
-                        }}
-                        className="font-semibold text-red-600"
+                        onClick={() => openDischargeModal(rec)}
+                        className="font-semibold text-red-600 shrink-0"
                       >
                         ทำเรื่องจำหน่าย
                       </button>
@@ -563,22 +702,82 @@ export default function AdmitPage() {
                 <input
                   type="date"
                   value={dischargeDate}
-                  onChange={(e) => setDischargeDate(e.target.value)}
+                  onChange={(e) => {
+                    const newDate = e.target.value;
+                    setDischargeDate(newDate);
+                    const days = calculateDays(dischargeModalData.admitDate, newDate);
+                    setBoardingCost(String(days * (Number(dailyRate) || 0)));
+                  }}
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-red-500/30"
                 />
               </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    ค่าฝากเลี้ยง / วัน (บาท)
+                  </label>
+                  <input
+                    type="number"
+                    value={dailyRate}
+                    onChange={(e) => {
+                      const rate = e.target.value;
+                      setDailyRate(rate);
+                      const days = calculateDays(dischargeModalData.admitDate, dischargeDate);
+                      setBoardingCost(String(days * (Number(rate) || 0)));
+                    }}
+                    placeholder="300"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    รวมค่าฝากเลี้ยง (บาท)
+                  </label>
+                  <input
+                    type="number"
+                    value={boardingCost}
+                    onChange={(e) => setBoardingCost(e.target.value)}
+                    placeholder="0"
+                    className="w-full px-3 py-2 text-sm border border-orange-200 rounded-xl bg-orange-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/30 font-semibold"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  ค่ารักษารวม (บาท)
+                  ค่ารักษา / ค่ายา (บาท) เช่น ค่าฉีดยา GS
                 </label>
                 <input
                   type="number"
-                  value={totalCost}
-                  onChange={(e) => setTotalCost(e.target.value)}
+                  value={treatmentCost}
+                  onChange={(e) => setTreatmentCost(e.target.value)}
                   placeholder="0"
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-red-500/30"
                 />
               </div>
+
+              <div className="flex items-center justify-between px-3.5 py-2.5 bg-slate-100 rounded-xl text-sm">
+                <span className="font-semibold text-slate-700">ยอดรวมทั้งหมด</span>
+                <span className="font-bold text-slate-900 tabular-nums">
+                  {((Number(boardingCost) || 0) + (Number(treatmentCost) || 0)).toLocaleString()} บาท
+                </span>
+              </div>
+
+              {dischargeModalData.hotelBookingId && dischargeModalData.hotelStatus === "เช็คอินแล้ว" && (
+                <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-orange-50/70 border border-orange-100 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={alsoCheckoutHotel}
+                    onChange={(e) => setAlsoCheckoutHotel(e.target.checked)}
+                    className="w-4 h-4 accent-orange-600 rounded"
+                  />
+                  <span className="text-xs font-semibold text-orange-900">
+                    เช็คเอาท์รายการฝากเลี้ยง (Cat Hotel) พร้อมกัน
+                  </span>
+                </label>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   หมายเหตุการจำหน่าย / ยากลับบ้าน
