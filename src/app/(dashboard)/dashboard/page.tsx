@@ -43,6 +43,33 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { useSearchStore } from "@/components/ui/GlobalSearchModal";
 import { fetchClinicSettings, fetchCoreDirectory, QUERY_KEYS } from "@/lib/queries";
 
+const PetAvatar = ({
+  imageUrl,
+  name,
+  species,
+  bgClass = "bg-slate-100",
+}: {
+  imageUrl: string | null;
+  name: string;
+  species?: string;
+  bgClass?: string;
+}) => {
+  if (imageUrl) {
+    return (
+      <img
+        src={imageUrl}
+        alt={name}
+        className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0"
+      />
+    );
+  }
+  return (
+    <div className={`w-9 h-9 rounded-full ${bgClass} flex items-center justify-center text-sm shrink-0`}>
+      {species === "แมว" ? "🐱" : "🐶"}
+    </div>
+  );
+};
+
 const calculateDays = (inDate: string, outDate: string) => {
   if (!inDate || !outDate || inDate === "-" || outDate === "-") return 0;
   const d1 = new Date(inDate);
@@ -335,6 +362,8 @@ export default function DashboardPage() {
         return {
           id: b.id,
           petName: pet?.name || "ไม่ทราบชื่อ",
+          petSpecies: pet?.species || "แมว",
+          petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
           ownerName: owner?.name || "ไม่ทราบ",
           ownerId: owner?.id || null,
           room: b.roomNumber || "-",
@@ -357,6 +386,8 @@ export default function DashboardPage() {
           dueDate: r.dueDate,
           isOverdue: r.dueDate < todayStr,
           petName: pet?.name || "ไม่ทราบชื่อ",
+          petSpecies: pet?.species || "สุนัข",
+          petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
           ownerName: owner?.name || "ไม่ทราบ",
           ownerPhone: owner?.phone || "",
           ownerId: owner?.id || null,
@@ -636,11 +667,19 @@ export default function DashboardPage() {
                       href={apt.ownerId ? `/patients/${apt.ownerId}` : "/appointments"}
                       className="flex items-center justify-between gap-3 py-2.5 hover:bg-slate-50 -mx-2 px-2 rounded-lg transition-colors"
                     >
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-900 truncate">{apt.petName}</p>
-                        <p className="text-xs text-slate-500 truncate">
-                          {apt.ownerName} • {apt.type}
-                        </p>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <PetAvatar
+                          imageUrl={apt.petImageUrl}
+                          name={apt.petName}
+                          species={apt.petSpecies}
+                          bgClass="bg-mint-50"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 truncate">{apt.petName}</p>
+                          <p className="text-xs text-slate-500 truncate">
+                            {apt.ownerName} • {apt.type}
+                          </p>
+                        </div>
                       </div>
                       <span className="shrink-0 text-xs font-semibold text-mint-700 bg-mint-50 px-2.5 py-1 rounded-lg tabular-nums">
                         {apt.time}
@@ -684,11 +723,19 @@ export default function DashboardPage() {
                       href={ad.ownerId ? `/patients/${ad.ownerId}` : "/admit"}
                       className="flex items-center justify-between gap-3 py-2.5 hover:bg-slate-50 -mx-2 px-2 rounded-lg transition-colors"
                     >
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-900 truncate">{ad.petName}</p>
-                        <p className="text-xs text-slate-500 truncate">
-                          {ad.ownerName} • {ad.reason}
-                        </p>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <PetAvatar
+                          imageUrl={ad.petImageUrl}
+                          name={ad.petName}
+                          species={ad.petSpecies}
+                          bgClass="bg-red-50"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 truncate">{ad.petName}</p>
+                          <p className="text-xs text-slate-500 truncate">
+                            {ad.ownerName} • {ad.reason}
+                          </p>
+                        </div>
                       </div>
                       <span className="shrink-0 text-xs font-semibold text-red-700 bg-red-50 px-2.5 py-1 rounded-lg">
                         กรง {ad.room}
@@ -732,18 +779,26 @@ export default function DashboardPage() {
                       href={`/hotel/${b.id}`}
                       className="flex items-center justify-between gap-3 py-2.5 hover:bg-slate-50 -mx-2 px-2 rounded-lg transition-colors"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-sm font-semibold text-slate-900 truncate">{b.petName}</p>
-                          {b.isAdmitLinked && (
-                            <span className="shrink-0 px-1.5 py-0.5 text-[10px] font-bold bg-red-50 text-red-600 rounded">
-                              Admit
-                            </span>
-                          )}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <PetAvatar
+                          imageUrl={b.petImageUrl}
+                          name={b.petName}
+                          species={b.petSpecies}
+                          bgClass="bg-orange-50"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-sm font-semibold text-slate-900 truncate">{b.petName}</p>
+                            {b.isAdmitLinked && (
+                              <span className="shrink-0 px-1.5 py-0.5 text-[10px] font-bold bg-red-50 text-red-600 rounded">
+                                Admit
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500 truncate">
+                            {b.ownerName} • ห้อง {b.room} • เข้า {b.checkIn}
+                          </p>
                         </div>
-                        <p className="text-xs text-slate-500 truncate">
-                          {b.ownerName} • ห้อง {b.room} • เข้า {b.checkIn}
-                        </p>
                       </div>
                       <span className="shrink-0 text-xs font-semibold text-orange-700 bg-orange-50 border border-orange-200/70 px-2.5 py-1 rounded-lg tabular-nums">
                         {b.daysStayed > 0 ? `ฝากมา ${b.daysStayed} วัน` : "-"}
@@ -784,29 +839,37 @@ export default function DashboardPage() {
                       key={rem.id}
                       className="flex items-center justify-between gap-2 py-2.5"
                     >
-                      <div className="min-w-0">
-                        <Link
-                          href={rem.ownerId ? `/patients/${rem.ownerId}` : "/patients"}
-                          className="text-sm font-semibold text-slate-900 hover:text-mint-700 truncate block"
-                        >
-                          {rem.petName}{" "}
-                          <span className="text-[11px] font-medium text-slate-400">
-                            ({rem.ownerName})
-                          </span>
-                        </Link>
-                        <p className="text-xs text-slate-500 truncate">
-                          <span
-                            className={`font-semibold ${
-                              rem.kind === "วัคซีน" ? "text-amber-600" : "text-teal-600"
-                            }`}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <PetAvatar
+                          imageUrl={rem.petImageUrl}
+                          name={rem.petName}
+                          species={rem.petSpecies}
+                          bgClass="bg-amber-50"
+                        />
+                        <div className="min-w-0">
+                          <Link
+                            href={rem.ownerId ? `/patients/${rem.ownerId}` : "/patients"}
+                            className="text-sm font-semibold text-slate-900 hover:text-mint-700 truncate block"
                           >
-                            [{rem.kind}]
-                          </span>{" "}
-                          {rem.label} •{" "}
-                          <span className={rem.isOverdue ? "text-red-600 font-semibold" : ""}>
-                            {rem.dueDate}
-                          </span>
-                        </p>
+                            {rem.petName}{" "}
+                            <span className="text-[11px] font-medium text-slate-400">
+                              ({rem.ownerName})
+                            </span>
+                          </Link>
+                          <p className="text-xs text-slate-500 truncate">
+                            <span
+                              className={`font-semibold ${
+                                rem.kind === "วัคซีน" ? "text-amber-600" : "text-teal-600"
+                              }`}
+                            >
+                              [{rem.kind}]
+                            </span>{" "}
+                            {rem.label} •{" "}
+                            <span className={rem.isOverdue ? "text-red-600 font-semibold" : ""}>
+                              {rem.dueDate}
+                            </span>
+                          </p>
+                        </div>
                       </div>
                       {rem.ownerPhone && (
                         <a

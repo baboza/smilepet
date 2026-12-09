@@ -24,7 +24,7 @@ import { useSearchStore } from "@/components/ui/GlobalSearchModal";
 import { useQuery } from "@tanstack/react-query";
 import { fetchClinicSettings, QUERY_KEYS } from "@/lib/queries";
 
-const NAV_GROUPS = [
+export const NAV_GROUPS = [
   {
     title: "คลินิก & ทะเบียน",
     items: [
