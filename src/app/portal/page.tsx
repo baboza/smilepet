@@ -16,6 +16,9 @@ import {
   Loader2,
   Stethoscope,
   ArrowLeft,
+  Edit,
+  Camera,
+  X,
 } from "lucide-react";
 import {
   ConfirmationResult,
@@ -23,10 +26,11 @@ import {
   signInWithPhoneNumber,
   signOut,
 } from "firebase/auth";
-import { collection, getDocs, query, where } from "firebase/firestore";
-import { useQuery } from "@tanstack/react-query";
+import { collection, doc, getDocs, query, updateDoc, where } from "firebase/firestore";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { auth, db } from "@/lib/firebase/config";
+import { uploadImage } from "@/lib/firebase/storage";
 import { useAuth } from "@/features/auth/contexts/AuthContext";
 import { fetchClinicSettings, QUERY_KEYS } from "@/lib/queries";
 
@@ -137,6 +141,11 @@ const fetchCustomerPetsData = async (phoneNumber: string) => {
         name: petData.name || "ไม่ระบุชื่อ",
         species: petData.species || "แมว",
         breed: petData.breed || "-",
+        sex: petData.sex || "",
+        color: petData.color || "",
+        birthDate: petData.birthDate || "",
+        sterilization: petData.sterilization || "",
+        weight: petData.weight != null ? String(petData.weight) : "",
         status: petData.status || "มีชีวิต",
         photoUrl: petData.imageUrl || petData.photoUrl || "",
         vaccines,
@@ -152,6 +161,7 @@ const fetchCustomerPetsData = async (phoneNumber: string) => {
 
 export default function CustomerPortalPage() {
   const { user, loading } = useAuth();
+  const queryClient = useQueryClient();
   const [phoneInput, setPhoneInput] = useState("");
   const [otpInput, setOtpInput] = useState("");
   const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null);
@@ -159,6 +169,28 @@ export default function CustomerPortalPage() {
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
+
+  // Edit Owner Modal State
+  const [editOwnerOpen, setEditOwnerOpen] = useState(false);
+  const [ownerName, setOwnerName] = useState("");
+  const [ownerLineId, setOwnerLineId] = useState("");
+  const [ownerAddress, setOwnerAddress] = useState("");
+  const [isSavingOwner, setIsSavingOwner] = useState(false);
+
+  // Edit Pet Modal State
+  const [editingPet, setEditingPet] = useState<any>(null);
+  const [petName, setPetName] = useState("");
+  const [petSpecies, setPetSpecies] = useState("แมว");
+  const [petBreed, setPetBreed] = useState("");
+  const [petSex, setPetSex] = useState("");
+  const [petColor, setPetColor] = useState("");
+  const [petBirthDate, setPetBirthDate] = useState("");
+  const [petSterilization, setPetSterilization] = useState("");
+  const [petWeight, setPetWeight] = useState("");
+  const [petImageFile, setPetImageFile] = useState<File | null>(null);
+  const [petImagePreview, setPetImagePreview] = useState<string | null>(null);
+  const [isSavingPet, setIsSavingPet] = useState(false);
+  const petFileInputRef = useRef<HTMLInputElement>(null);
 
   const todayStr = useMemo(() => getTodayStr(), []);
 
@@ -270,6 +302,106 @@ export default function CustomerPortalPage() {
     setConfirmationResult(null);
     setOtpInput("");
     setPhoneInput("");
+  };
+
+  const openEditOwnerModal = () => {
+    if (!portalData?.owner) return;
+    setOwnerName(portalData.owner.name || "");
+    setOwnerLineId(portalData.owner.lineId === "-" ? "" : portalData.owner.lineId || "");
+    setOwnerAddress(portalData.owner.address === "-" ? "" : portalData.owner.address || "");
+    setEditOwnerOpen(true);
+  };
+
+  const handleSaveOwner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!portalData?.owner?.id) return;
+    if (!ownerName.trim()) {
+      alert("กรุณาระบุชื่อ-นามสกุล");
+      return;
+    }
+    setIsSavingOwner(true);
+    try {
+      await updateDoc(doc(db, "owners", portalData.owner.id), {
+        name: ownerName.trim(),
+        lineId: ownerLineId.trim(),
+        address: ownerAddress.trim(),
+        updatedAt: new Date().toISOString(),
+      });
+      await queryClient.invalidateQueries({ queryKey: ["customer-portal", activePhone] });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.coreDirectory });
+      queryClient.invalidateQueries({ queryKey: ["ownerProfile", portalData.owner.id] });
+      setEditOwnerOpen(false);
+    } catch (err: any) {
+      console.error("Save owner error:", err);
+      alert(`บันทึกข้อมูลไม่สำเร็จ: ${err?.message || "กรุณาลองใหม่"}`);
+    } finally {
+      setIsSavingOwner(false);
+    }
+  };
+
+  const openEditPetModal = (pet: any) => {
+    setEditingPet(pet);
+    setPetName(pet.name || "");
+    setPetSpecies(pet.species || "แมว");
+    setPetBreed(pet.breed === "-" ? "" : pet.breed || "");
+    setPetSex(pet.sex === "-" ? "" : pet.sex || "");
+    setPetColor(pet.color === "-" ? "" : pet.color || "");
+    setPetBirthDate(pet.birthDate === "-" ? "" : pet.birthDate || "");
+    setPetSterilization(pet.sterilization === "-" ? "" : pet.sterilization || "");
+    setPetWeight(pet.weight === "-" ? "" : pet.weight || "");
+    setPetImageFile(null);
+    setPetImagePreview(pet.photoUrl || null);
+  };
+
+  const handlePetFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setPetImageFile(file);
+      setPetImagePreview(URL.createObjectURL(file));
+    }
+  };
+
+  const handleSavePet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPet) return;
+    if (!petName.trim()) {
+      alert("กรุณาระบุชื่อสัตว์เลี้ยง");
+      return;
+    }
+    setIsSavingPet(true);
+    try {
+      let finalPhotoUrl = editingPet.photoUrl || "";
+      if (petImageFile) {
+        const path = `pets/${Date.now()}_${petImageFile.name}`;
+        finalPhotoUrl = await uploadImage(petImageFile, path);
+      }
+
+      await updateDoc(doc(db, "pets", editingPet.id), {
+        name: petName.trim(),
+        species: petSpecies || "แมว",
+        breed: petBreed.trim(),
+        sex: petSex,
+        color: petColor.trim(),
+        birthDate: petBirthDate,
+        sterilization: petSterilization,
+        weight: petWeight.trim(),
+        photoUrl: finalPhotoUrl,
+        imageUrl: finalPhotoUrl,
+        updatedAt: new Date().toISOString(),
+      });
+
+      await queryClient.invalidateQueries({ queryKey: ["customer-portal", activePhone] });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.coreDirectory });
+      if (portalData?.owner?.id) {
+        queryClient.invalidateQueries({ queryKey: ["ownerProfile", portalData.owner.id] });
+      }
+      setEditingPet(null);
+    } catch (err: any) {
+      console.error("Save pet error:", err);
+      alert(`บันทึกข้อมูลสัตว์เลี้ยงไม่สำเร็จ: ${err?.message || "กรุณาลองใหม่"}`);
+    } finally {
+      setIsSavingPet(false);
+    }
   };
 
   const summary = useMemo(() => {
@@ -465,12 +597,23 @@ export default function CustomerPortalPage() {
             </div>
           </div>
 
-          <button
-            onClick={handleLogout}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors shrink-0"
-          >
-            <LogOut size={14} /> ออกจากระบบ
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {portalData?.owner && (
+              <button
+                onClick={openEditOwnerModal}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-mint-700 bg-mint-50 hover:bg-mint-100 border border-mint-200/70 transition-colors"
+              >
+                <Edit size={13} /> <span className="hidden sm:inline">แก้ไขข้อมูลส่วนตัว</span>
+                <span className="sm:hidden">ข้อมูลฉัน</span>
+              </button>
+            )}
+            <button
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors"
+            >
+              <LogOut size={14} /> <span className="hidden sm:inline">ออกจากระบบ</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -551,33 +694,44 @@ export default function CustomerPortalPage() {
                       className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs"
                     >
                       {/* Pet Header */}
-                      <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center gap-3.5">
-                        {pet.photoUrl ? (
-                          <img
-                            src={pet.photoUrl}
-                            alt={pet.name}
-                            className={`w-14 h-14 rounded-full object-cover border border-slate-200 shrink-0 ${
-                              isDeceased ? "grayscale" : ""
-                            }`}
-                          />
-                        ) : (
-                          <div className="w-14 h-14 rounded-full bg-mint-50 text-2xl flex items-center justify-center border border-mint-100 shrink-0">
-                            {pet.species === "แมว" ? "🐱" : "🐶"}
+                      <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          {pet.photoUrl ? (
+                            <img
+                              src={pet.photoUrl}
+                              alt={pet.name}
+                              className={`w-16 h-16 rounded-2xl object-cover border border-slate-200 shrink-0 ${
+                                isDeceased ? "grayscale" : ""
+                              }`}
+                            />
+                          ) : (
+                            <div className="w-16 h-16 rounded-2xl bg-mint-50 text-2xl flex items-center justify-center border border-mint-100 shrink-0">
+                              {pet.species === "แมว" ? "🐱" : "🐶"}
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h2 className="text-base font-bold text-slate-900">{pet.name}</h2>
+                              {isDeceased && (
+                                <span className="px-2 py-0.5 text-[10px] font-bold bg-slate-200 text-slate-700 rounded-full">
+                                  เสียชีวิตแล้ว
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-500">
+                              {pet.species} • พันธุ์ {pet.breed}
+                              {pet.weight ? ` • ${pet.weight} kg` : ""}
+                            </p>
                           </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <h2 className="text-base font-bold text-slate-900">{pet.name}</h2>
-                            {isDeceased && (
-                              <span className="px-2 py-0.5 text-[10px] font-bold bg-slate-200 text-slate-700 rounded-full">
-                                เสียชีวิตแล้ว
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-slate-500">
-                            {pet.species} • พันธุ์ {pet.breed}
-                          </p>
                         </div>
+
+                        <button
+                          type="button"
+                          onClick={() => openEditPetModal(pet)}
+                          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200/70 transition-colors"
+                        >
+                          <Edit size={13} /> แก้ไข / รูป
+                        </button>
                       </div>
 
                       {/* Vaccine & Parasite Grid */}
@@ -712,6 +866,274 @@ export default function CustomerPortalPage() {
           </>
         )}
       </main>
+
+      {/* Edit Owner Modal */}
+      {editOwnerOpen && (
+        <div
+          onClick={() => setEditOwnerOpen(false)}
+          className="fixed inset-0 bg-slate-900/45 backdrop-blur-[2px] z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl w-full max-w-md p-5 space-y-4 shadow-xl border border-slate-200"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-bold text-slate-900">แก้ไขข้อมูลส่วนตัว</h3>
+              <button
+                type="button"
+                onClick={() => setEditOwnerOpen(false)}
+                className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveOwner} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  เบอร์โทรศัพท์ (ใช้สำหรับเข้าสู่ระบบ)
+                </label>
+                <input
+                  type="text"
+                  value={normalizeThaiPhoneLocal(activePhone)}
+                  disabled
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-100 text-slate-500 tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  ชื่อ–นามสกุล <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={ownerName}
+                  onChange={(e) => setOwnerName(e.target.value)}
+                  required
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mint-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">LINE ID</label>
+                <input
+                  type="text"
+                  value={ownerLineId}
+                  onChange={(e) => setOwnerLineId(e.target.value)}
+                  placeholder="ระบุ LINE ID (ถ้ามี)"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mint-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">ที่อยู่</label>
+                <textarea
+                  rows={2}
+                  value={ownerAddress}
+                  onChange={(e) => setOwnerAddress(e.target.value)}
+                  placeholder="ที่อยู่สำหรับติดต่อ..."
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mint-500"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditOwnerOpen(false)}
+                  className="flex-1 py-2.5 text-sm font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingOwner}
+                  className="flex-1 py-2.5 text-sm font-semibold text-white bg-mint-600 hover:bg-mint-700 rounded-xl shadow-sm disabled:opacity-60"
+                >
+                  {isSavingOwner ? "กำลังบันทึก..." : "บันทึกข้อมูล"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Pet Modal */}
+      {editingPet && (
+        <div
+          onClick={() => setEditingPet(null)}
+          className="fixed inset-0 bg-slate-900/45 backdrop-blur-[2px] z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl w-full max-w-md p-5 space-y-4 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-bold text-slate-900">
+                แก้ไขข้อมูลสัตว์เลี้ยง
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingPet(null)}
+                className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePet} className="space-y-3">
+              {/* Photo Upload */}
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => petFileInputRef.current?.click()}
+                  className="relative w-24 h-24 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 flex flex-col items-center justify-center overflow-hidden transition-colors"
+                >
+                  {petImagePreview ? (
+                    <img
+                      src={petImagePreview}
+                      alt={petName}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <>
+                      <Camera size={24} className="text-slate-400 mb-1" />
+                      <span className="text-[10px] text-slate-500 font-medium">เพิ่มรูป</span>
+                    </>
+                  )}
+                </button>
+                <span className="text-[11px] text-slate-500">แตะที่รูปเพื่อเปลี่ยนรูปถ่าย</span>
+                <input
+                  ref={petFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handlePetFileChange}
+                  className="hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  ชื่อสัตว์เลี้ยง <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={petName}
+                  onChange={(e) => setPetName(e.target.value)}
+                  required
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mint-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">ชนิด</label>
+                  <select
+                    value={petSpecies}
+                    onChange={(e) => setPetSpecies(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mint-500"
+                  >
+                    <option value="สุนัข">สุนัข</option>
+                    <option value="แมว">แมว</option>
+                    <option value="กระต่าย">กระต่าย</option>
+                    <option value="Exotic">Exotic</option>
+                    {petSpecies &&
+                      !["สุนัข", "แมว", "กระต่าย", "Exotic"].includes(petSpecies) && (
+                        <option value={petSpecies}>{petSpecies}</option>
+                      )}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">สายพันธุ์</label>
+                  <input
+                    type="text"
+                    value={petBreed}
+                    onChange={(e) => setPetBreed(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mint-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">เพศ</label>
+                  <select
+                    value={petSex}
+                    onChange={(e) => setPetSex(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mint-500"
+                  >
+                    <option value="">เลือก...</option>
+                    <option value="ผู้">ตัวผู้</option>
+                    <option value="เมีย">ตัวเมีย</option>
+                    {petSex && !["ผู้", "เมีย"].includes(petSex) && (
+                      <option value={petSex}>{petSex}</option>
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">การทำหมัน</label>
+                  <select
+                    value={petSterilization}
+                    onChange={(e) => setPetSterilization(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mint-500"
+                  >
+                    <option value="">เลือก...</option>
+                    <option value="ยังไม่ทำ">ยังไม่ทำ</option>
+                    <option value="ทำแล้ว">ทำแล้ว</option>
+                    {petSterilization && !["ยังไม่ทำ", "ทำแล้ว"].includes(petSterilization) && (
+                      <option value={petSterilization}>{petSterilization}</option>
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">สี</label>
+                  <input
+                    type="text"
+                    value={petColor}
+                    onChange={(e) => setPetColor(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mint-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">น้ำหนัก (kg)</label>
+                  <input
+                    type="text"
+                    value={petWeight}
+                    onChange={(e) => setPetWeight(e.target.value)}
+                    placeholder="เช่น 4.5"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mint-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">วันเกิด</label>
+                  <input
+                    type="date"
+                    value={petBirthDate}
+                    onChange={(e) => setPetBirthDate(e.target.value)}
+                    className="w-full px-2.5 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mint-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingPet(null)}
+                  className="flex-1 py-2.5 text-sm font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingPet}
+                  className="flex-1 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm disabled:opacity-60"
+                >
+                  {isSavingPet ? "กำลังบันทึก..." : "บันทึกข้อมูลสัตว์"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
