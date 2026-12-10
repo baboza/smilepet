@@ -19,12 +19,20 @@ import {
   CreditCard,
   Banknote,
   Receipt,
+  Syringe,
+  BugOff,
+  AlertTriangle,
 } from "lucide-react";
 
 import { db } from "@/lib/firebase/config";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchBar } from "@/components/ui/SearchBar";
-import { fetchClinicSettings, fetchCoreDirectory, QUERY_KEYS } from "@/lib/queries";
+import {
+  fetchClinicSettings,
+  fetchCoreDirectory,
+  fetchPetPreventionAlerts,
+  QUERY_KEYS,
+} from "@/lib/queries";
 
 interface CatalogItem {
   item_id: string;
@@ -88,6 +96,12 @@ function PosContent() {
     queryFn: fetchCoreDirectory,
   });
 
+  const { data: preventionAlerts } = useQuery({
+    queryKey: QUERY_KEYS.petPreventionAlerts,
+    queryFn: fetchPetPreventionAlerts,
+    staleTime: 5 * 60 * 1000,
+  });
+
   const {
     data: catalog,
     isLoading: catalogLoading,
@@ -123,6 +137,7 @@ function PosContent() {
       id: p.id,
       name: p.name,
       species: p.species || "-",
+      status: p.status || "มีชีวิต",
       ownerId: p.ownerId || "",
       ownerName: directory.ownersMap.get(p.ownerId)?.name || "ไม่ระบุ",
     }));
@@ -493,22 +508,77 @@ function PosContent() {
                     ผูกประวัติสัตว์เลี้ยง (ไม่บังคับ — จะพิมพ์ชื่อน้องบนใบเสร็จด้วย)
                   </label>
                   {selectedPet ? (
-                    <div className="flex items-center justify-between bg-blue-50/70 border border-blue-200 rounded-xl px-3 py-2">
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-blue-900 truncate">
-                          น้อง: {selectedPet.name} ({selectedPet.species})
-                        </p>
-                        <p className="text-[11px] text-blue-600 truncate">
-                          เจ้าของ: {selectedPet.ownerName}
-                        </p>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between bg-blue-50/70 border border-blue-200 rounded-xl px-3 py-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-blue-900 truncate">
+                            น้อง: {selectedPet.name} ({selectedPet.species})
+                          </p>
+                          <p className="text-[11px] text-blue-600 truncate">
+                            เจ้าของ: {selectedPet.ownerName}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPetId("")}
+                          className="p-1 text-blue-500 hover:bg-blue-100 rounded-lg"
+                        >
+                          <X size={14} />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedPetId("")}
-                        className="p-1 text-blue-500 hover:bg-blue-100 rounded-lg"
-                      >
-                        <X size={14} />
-                      </button>
+
+                      {/* Cross-Sell Alert when Pet is Due/Overdue for Vaccine or Parasite */}
+                      {selectedPet.status !== "เสียชีวิตแล้ว" &&
+                        preventionAlerts?.get(selectedPet.id) && (
+                          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200/80 space-y-1.5">
+                            <p className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
+                              <AlertTriangle size={12} className="text-amber-600 shrink-0" />
+                              ชวนลูกค้าพ่วงรายการป้องกันได้!
+                            </p>
+                            {preventionAlerts.get(selectedPet.id)?.vaccine && (
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="text-amber-800 inline-flex items-center gap-1 truncate">
+                                  <Syringe size={11} className="shrink-0" />
+                                  {preventionAlerts.get(selectedPet.id)!.vaccine!.diffDays > 0
+                                    ? `ขาดวัคซีน ${preventionAlerts.get(selectedPet.id)!.vaccine!.diffDays} วัน`
+                                    : "ถึงนัดวัคซีน"}
+                                  {" "}({preventionAlerts.get(selectedPet.id)!.vaccine!.label})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedCategory("ทั้งหมด");
+                                    setSearchQuery("วัคซีน");
+                                  }}
+                                  className="shrink-0 px-2 py-0.5 rounded bg-white text-amber-800 font-bold border border-amber-300 hover:bg-amber-100"
+                                >
+                                  หาวัคซีน
+                                </button>
+                              </div>
+                            )}
+                            {preventionAlerts.get(selectedPet.id)?.parasite && (
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="text-teal-800 inline-flex items-center gap-1 truncate">
+                                  <BugOff size={11} className="shrink-0" />
+                                  {preventionAlerts.get(selectedPet.id)!.parasite!.diffDays > 0
+                                    ? `ขาดปรสิต ${preventionAlerts.get(selectedPet.id)!.parasite!.diffDays} วัน`
+                                    : "ถึงนัดปรสิต"}
+                                  {" "}({preventionAlerts.get(selectedPet.id)!.parasite!.label})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedCategory("ทั้งหมด");
+                                    setSearchQuery("เห็บ");
+                                  }}
+                                  className="shrink-0 px-2 py-0.5 rounded bg-white text-teal-800 font-bold border border-teal-300 hover:bg-teal-50"
+                                >
+                                  หาปรสิต
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
                     </div>
                   ) : (
                     <div>

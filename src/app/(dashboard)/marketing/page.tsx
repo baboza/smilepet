@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { collection, getDocs } from "firebase/firestore";
@@ -18,6 +18,12 @@ import {
   Lightbulb,
   CheckCircle2,
   Calendar,
+  Copy,
+  Check,
+  Syringe,
+  Scissors,
+  HeartPulse,
+  Percent,
 } from "lucide-react";
 import {
   BarChart,
@@ -83,6 +89,14 @@ interface Recommendation {
 }
 
 export default function MarketingAnalyticsPage() {
+  const [outreachTab, setOutreachTab] = useState<"overdue" | "inactive" | "grooming">("overdue");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopyMessage = (id: string, text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
   const { data: directory } = useQuery({
     queryKey: QUERY_KEYS.coreDirectory,
     queryFn: fetchCoreDirectory,
@@ -151,13 +165,21 @@ export default function MarketingAnalyticsPage() {
     let revThisMonth = 0;
     let ticketsCurrent30 = 0;
     let ticketsPrev30 = 0;
+    let singleItemTickets30 = 0;
+    let discount30 = 0;
+    let weekdayRev = 0;
+    const weekdayDates = new Set<string>();
+    let weekendRev = 0;
+    const weekendDates = new Set<string>();
 
     const categoryTotals: Record<string, { current: number; previous: number }> = {};
 
     for (const r of raw?.receipts || []) {
-      const dt = parseDate(r.created_at);
+      if (r.receipt_type === "REFUND") continue;
+      const dt = parseDate(r.receipt_date || r.created_at);
       if (!dt) continue;
       const money = Number(r.total_money) || 0;
+      const disc = Number(r.total_discount) || 0;
 
       if (dt >= monthStart && dt <= now) {
         revThisMonth += money;
@@ -169,6 +191,19 @@ export default function MarketingAnalyticsPage() {
       if (isCurrent) {
         revCurrent30 += money;
         ticketsCurrent30++;
+        discount30 += disc;
+        if (Array.isArray(r.line_items) && r.line_items.length <= 1) {
+          singleItemTickets30++;
+        }
+        const dayKey = format(dt, "yyyy-MM-dd");
+        const dow = dt.getDay(); // 0=Sun, 6=Sat
+        if (dow === 0 || dow === 6) {
+          weekendRev += money;
+          weekendDates.add(dayKey);
+        } else {
+          weekdayRev += money;
+          weekdayDates.add(dayKey);
+        }
       } else if (isPrev) {
         revPrev30 += money;
         ticketsPrev30++;
@@ -246,6 +281,88 @@ export default function MarketingAnalyticsPage() {
     for (const r of raw?.vaccinations || []) markVisit(r.petId, r.createdAt || r.date);
 
     const d60Ms = d60.getTime();
+    const todayStr = format(now, "yyyy-MM-dd");
+
+    // 3A. Overdue Vaccine / Parasite Pets (exclude deceased!)
+    const latestVacByPet = new Map<string, any>();
+    for (const v of raw?.vaccinations || []) {
+      if (!v.petId || !v.nextAppointmentDate) continue;
+      const prev = latestVacByPet.get(v.petId);
+      if (!prev || String(v.date || "").localeCompare(String(prev.date || "")) >= 0) {
+        latestVacByPet.set(v.petId, v);
+      }
+    }
+    const latestParaByPet = new Map<string, any>();
+    for (const p of raw?.parasites || []) {
+      if (!p.petId || !p.nextAppointmentDate) continue;
+      const prev = latestParaByPet.get(p.petId);
+      if (!prev || String(p.date || "").localeCompare(String(prev.date || "")) >= 0) {
+        latestParaByPet.set(p.petId, p);
+      }
+    }
+
+    const overduePreventions: any[] = [];
+    const checkOverdue = (petId: string, rec: any, kind: "วัคซีน" | "ปรสิต") => {
+      if (!directory || !rec?.nextAppointmentDate) return;
+      if (rec.nextAppointmentDate >= todayStr) return;
+      const pet = directory.petsMap.get(petId);
+      if (!pet || pet.status === "เสียชีวิตแล้ว") return;
+      const owner = directory.ownersMap.get(pet.ownerId);
+      if (!owner?.phone) return;
+      const diffDays = Math.round(
+        (now.getTime() - new Date(rec.nextAppointmentDate).getTime()) / (1000 * 60 * 60 * 24)
+      );
+      if (diffDays <= 0 || diffDays > 730) return;
+      overduePreventions.push({
+        uid: `${kind}-${petId}`,
+        kind,
+        petId,
+        petName: pet.name,
+        petSpecies: pet.species || "แมว",
+        ownerId: owner.id,
+        ownerName: owner.name,
+        phone: owner.phone,
+        dueDate: rec.nextAppointmentDate,
+        overdueDays: diffDays,
+        label: rec.vaccineName || rec.preventionName || kind,
+      });
+    };
+
+    latestVacByPet.forEach((rec, petId) => checkOverdue(petId, rec, "วัคซีน"));
+    latestParaByPet.forEach((rec, petId) => checkOverdue(petId, rec, "ปรสิต"));
+    overduePreventions.sort((a, b) => a.overdueDays - b.overdueDays);
+
+    // 3B. Frequent Grooming Owners (Top upsell targets for Wellness & Parasite)
+    const groomCountByOwner = new Map<string, { count: number; lastTs: number; pets: Set<string> }>();
+    for (const g of raw?.grooming || []) {
+      if (!g.petId || !directory) continue;
+      const pet = directory.petsMap.get(g.petId);
+      if (!pet?.ownerId || pet.status === "เสียชีวิตแล้ว") continue;
+      const dt = parseDate(g.createdAt || g.bookingDate);
+      const ts = dt ? dt.getTime() : 0;
+      const entry = groomCountByOwner.get(pet.ownerId) || { count: 0, lastTs: 0, pets: new Set() };
+      entry.count++;
+      if (ts > entry.lastTs) entry.lastTs = ts;
+      entry.pets.add(pet.name);
+      groomCountByOwner.set(pet.ownerId, entry);
+    }
+
+    const groomingRegulars = Array.from(groomCountByOwner.entries())
+      .map(([ownerId, info]) => {
+        const owner = directory?.ownersMap.get(ownerId);
+        return {
+          id: ownerId,
+          name: owner?.name || "ไม่ระบุ",
+          phone: owner?.phone || "",
+          count: info.count,
+          petNames: Array.from(info.pets).join(", "),
+          lastLabel: info.lastTs ? format(new Date(info.lastTs), "dd/MM/yyyy") : "-",
+        };
+      })
+      .filter((o) => o.phone)
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 15);
+
     const inactiveOwners = (directory?.owners || [])
       .map((o) => {
         const lastTs = lastVisitByOwner.get(o.id) || (o.createdAt ? new Date(o.createdAt).getTime() : 0);
@@ -261,7 +378,18 @@ export default function MarketingAnalyticsPage() {
       })
       .filter((o) => o.lastVisitMs > 0 && o.lastVisitMs < d60Ms && o.phone)
       .sort((a, b) => b.lastVisitMs - a.lastVisitMs)
-      .slice(0, 8);
+      .slice(0, 15);
+
+    const singleItemPct =
+      ticketsCurrent30 > 0 ? Math.round((singleItemTickets30 / ticketsCurrent30) * 100) : 0;
+    const avgWeekdayRev =
+      weekdayDates.size > 0 ? Math.round(weekdayRev / weekdayDates.size) : 0;
+    const avgWeekendRev =
+      weekendDates.size > 0 ? Math.round(weekendRev / weekendDates.size) : 0;
+    const discountPct =
+      revCurrent30 + discount30 > 0
+        ? ((discount30 / (revCurrent30 + discount30)) * 100).toFixed(1)
+        : "0.0";
 
     // 4. Actionable Recommendations Engine
     const recommendations: Recommendation[] = [];
@@ -355,6 +483,16 @@ export default function MarketingAnalyticsPage() {
       droppingCategories,
       droppingServices,
       inactiveOwners,
+      overduePreventions: overduePreventions.slice(0, 20),
+      totalOverduePreventions: overduePreventions.length,
+      groomingRegulars,
+      singleItemPct,
+      singleItemTickets30,
+      ticketsCurrent30,
+      avgWeekdayRev,
+      avgWeekendRev,
+      discount30,
+      discountPct,
       recommendations,
     };
   }, [raw, directory]);
@@ -627,52 +765,263 @@ export default function MarketingAnalyticsPage() {
             )}
           </div>
 
-          {/* Win-back Inactive Customers */}
-          <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
-            <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+          {/* Segmented Win-Back & Outreach Center */}
+          <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 overflow-hidden flex flex-col">
+            <div className="p-5 border-b border-slate-100 space-y-3">
               <div>
                 <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <Users size={16} className="text-purple-600" />
-                  ลูกค้าที่ห่างหายเกิน 60 วัน
+                  ศูนย์ดึงลูกค้ากลับ & ติดตามนัด
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  รายชื่อลูกค้าเก่าที่ควรโทรทักทายหรือส่งโปรโมชั่น
+                  คัดลอกข้อความทัก LINE / SMS หรือกดโทรหาเจ้าของได้ทันที
                 </p>
+              </div>
+
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                <button
+                  onClick={() => setOutreachTab("overdue")}
+                  className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all ${
+                    outreachTab === "overdue"
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-900"
+                  }`}
+                >
+                  ขาดนัด ({insights.totalOverduePreventions})
+                </button>
+                <button
+                  onClick={() => setOutreachTab("inactive")}
+                  className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all ${
+                    outreachTab === "inactive"
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-900"
+                  }`}
+                >
+                  ห่างหาย ({insights.inactiveOwners.length})
+                </button>
+                <button
+                  onClick={() => setOutreachTab("grooming")}
+                  className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all ${
+                    outreachTab === "grooming"
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-900"
+                  }`}
+                >
+                  อาบน้ำประจำ ({insights.groomingRegulars.length})
+                </button>
               </div>
             </div>
 
-            <div className="p-4 divide-y divide-slate-100">
-              {insights.inactiveOwners.length > 0 ? (
-                insights.inactiveOwners.map((owner) => (
-                  <div
-                    key={owner.id}
-                    className="py-2.5 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <Link
-                        href={`/patients/${owner.id}`}
-                        className="text-sm font-semibold text-slate-900 hover:text-mint-700 truncate block"
-                      >
-                        {owner.name}
-                      </Link>
-                      <p className="text-xs text-slate-500 truncate">
-                        น้อง: {owner.petNames} • ล่าสุด {owner.lastVisitLabel}
-                      </p>
-                    </div>
-                    <a
-                      href={`tel:${owner.phone}`}
-                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-mint-50 text-mint-700 hover:bg-mint-600 hover:text-white border border-mint-200/80 transition-colors tabular-nums"
-                    >
-                      <Phone size={12} /> โทร
-                    </a>
+            <div className="p-4 divide-y divide-slate-100 max-h-[460px] overflow-y-auto">
+              {outreachTab === "overdue" ? (
+                insights.overduePreventions.length > 0 ? (
+                  insights.overduePreventions.map((item) => {
+                    const msg = `สวัสดีค่ะคุณ${item.ownerName} จากคลินิกสมายล์เพ็ทรักษาสัตว์ มหาสารคาม น้อง${item.petName} ครบกำหนด${item.kind} (${item.label}) แล้วค่ะ (เลยกำหนด ${item.overdueDays} วัน) สามารถเช็กสมุดวัคซีนออนไลน์ได้ที่ https://smilepet.site/portal หรือโทรนัดคิว 092-620-9566 ได้เลยนะคะ`;
+                    return (
+                      <div key={item.uid} className="py-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <Link
+                            href={`/patients/${item.ownerId}`}
+                            className="text-sm font-semibold text-slate-900 hover:text-mint-700 truncate block"
+                          >
+                            {item.petName}{" "}
+                            <span className="text-[11px] font-normal text-slate-500">
+                              ({item.ownerName})
+                            </span>
+                          </Link>
+                          <p className="text-xs text-slate-500 truncate">
+                            <span
+                              className={`font-semibold ${
+                                item.kind === "วัคซีน" ? "text-amber-600" : "text-teal-600"
+                              }`}
+                            >
+                              [{item.kind}]
+                            </span>{" "}
+                            {item.label} •{" "}
+                            <span className="text-red-600 font-semibold">
+                              ขาด {item.overdueDays} วัน
+                            </span>
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyMessage(item.uid, msg)}
+                            title="คัดลอกข้อความทัก LINE"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200/70 transition-colors"
+                          >
+                            {copiedId === item.uid ? (
+                              <>
+                                <Check size={12} /> คัดลอกแล้ว
+                              </>
+                            ) : (
+                              <>
+                                <Copy size={12} /> ทัก
+                              </>
+                            )}
+                          </button>
+                          <a
+                            href={`tel:${item.phone}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-mint-50 text-mint-700 hover:bg-mint-600 hover:text-white border border-mint-200/80 transition-colors tabular-nums"
+                          >
+                            <Phone size={12} /> โทร
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="py-12 text-center text-xs text-slate-400">
+                    ไม่มีรายการขาดนัดวัคซีน/ปรสิตในระบบ
                   </div>
-                ))
+                )
+              ) : outreachTab === "inactive" ? (
+                insights.inactiveOwners.length > 0 ? (
+                  insights.inactiveOwners.map((owner) => {
+                    const msg = `สวัสดีค่ะคุณ${owner.name} จากคลินิกสมายล์เพ็ทรักษาสัตว์ มหาสารคาม คิดถึงน้อง${owner.petNames} เลยค่ะ ตอนนี้คลินิกมีโปรแกรมตรวจสุขภาพ Pet Wellness (ป้องกันดีกว่ารักษา) เริ่มต้น 990.- สนใจพาน้องมาตรวจหรืออาบน้ำทักนัดได้เลยนะคะ โทร 092-620-9566`;
+                    return (
+                      <div key={owner.id} className="py-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <Link
+                            href={`/patients/${owner.id}`}
+                            className="text-sm font-semibold text-slate-900 hover:text-mint-700 truncate block"
+                          >
+                            {owner.name}
+                          </Link>
+                          <p className="text-xs text-slate-500 truncate">
+                            น้อง: {owner.petNames} • ล่าสุด {owner.lastVisitLabel}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyMessage(owner.id, msg)}
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200/70 transition-colors"
+                          >
+                            {copiedId === owner.id ? (
+                              <>
+                                <Check size={12} /> คัดลอกแล้ว
+                              </>
+                            ) : (
+                              <>
+                                <Copy size={12} /> ทัก
+                              </>
+                            )}
+                          </button>
+                          <a
+                            href={`tel:${owner.phone}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-mint-50 text-mint-700 hover:bg-mint-600 hover:text-white border border-mint-200/80 transition-colors tabular-nums"
+                          >
+                            <Phone size={12} /> โทร
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="py-12 text-center text-xs text-slate-400">
+                    ไม่พบลูกค้าที่ห่างหายเกิน 60 วันในระบบ
+                  </div>
+                )
+              ) : insights.groomingRegulars.length > 0 ? (
+                insights.groomingRegulars.map((owner) => {
+                  const msg = `สวัสดีค่ะคุณ${owner.name} จากคลินิกสมายล์เพ็ทรักษาสัตว์ มหาสารคาม ขอบคุณที่พาน้อง${owner.petNames} มาอาบน้ำกับเราประจำนะคะ รอบหน้าสามารถเพิ่มตรวจสุขภาพประจำปี Pet Wellness หรือหยดป้องกันเห็บหมัดพร้อมอาบน้ำได้เลยนะคะ โทร 092-620-9566`;
+                  return (
+                    <div key={owner.id} className="py-2.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <Link
+                          href={`/patients/${owner.id}`}
+                          className="text-sm font-semibold text-slate-900 hover:text-mint-700 truncate block"
+                        >
+                          {owner.name}{" "}
+                          <span className="text-[11px] font-bold text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded">
+                            {owner.count} ครั้ง
+                          </span>
+                        </Link>
+                        <p className="text-xs text-slate-500 truncate">
+                          น้อง: {owner.petNames} • ล่าสุด {owner.lastLabel}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyMessage(`g-${owner.id}`, msg)}
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200/70 transition-colors"
+                        >
+                          {copiedId === `g-${owner.id}` ? (
+                            <>
+                              <Check size={12} /> คัดลอกแล้ว
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={12} /> ชวนตรวจ
+                            </>
+                          )}
+                        </button>
+                        <a
+                          href={`tel:${owner.phone}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-mint-50 text-mint-700 hover:bg-mint-600 hover:text-white border border-mint-200/80 transition-colors tabular-nums"
+                        >
+                          <Phone size={12} /> โทร
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })
               ) : (
                 <div className="py-12 text-center text-xs text-slate-400">
-                  ไม่พบลูกค้าที่ห่างหายเกิน 60 วันในระบบ
+                  ยังไม่มีข้อมูลลูกค้าอาบน้ำประจำ
                 </div>
               )}
             </div>
+          </div>
+        </div>
+
+        {/* Revenue Leak Diagnostics + Pet Wellness Campaign Strip */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-orange-700">
+                <Scissors size={15} /> บิลรายการเดียว (Cross-sell)
+              </span>
+              <span className="text-lg font-extrabold text-slate-900 tabular-nums">
+                {insights.singleItemPct}%
+              </span>
+            </div>
+            <p className="text-xs text-slate-500">
+              {insights.singleItemTickets30} จาก {insights.ticketsCurrent30} บิลใน 30 วันล่าสุดมีแค่ 1 รายการ —
+              แนะนำให้พนักงานเสนอพ่วงหยดปรสิต/ตรวจเลือดตอนคิดเงิน
+            </p>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700">
+                <Calendar size={15} /> เฉลี่ยวันธรรมดา vs เสาร์–อาทิตย์
+              </span>
+            </div>
+            <p className="text-sm font-bold text-slate-900 tabular-nums">
+              จ.–ศ. ฿{insights.avgWeekdayRev.toLocaleString()}/วัน{" "}
+              <span className="text-slate-300 font-normal">vs</span> ส.–อา. ฿
+              {insights.avgWeekendRev.toLocaleString()}/วัน
+            </p>
+            <p className="text-xs text-slate-500">
+              หากวันธรรมดายังว่าง แนะนำจัดโปรอาบน้ำหรือตรวจสุขภาพวันธรรมดาเพื่อกระจายคิว
+            </p>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-red-700">
+                <Percent size={15} /> ส่วนลดรวม 30 วันล่าสุด
+              </span>
+              <span className="text-lg font-extrabold text-slate-900 tabular-nums">
+                ฿{insights.discount30.toLocaleString()} ({insights.discountPct}%)
+              </span>
+            </div>
+            <p className="text-xs text-slate-500">
+              ติดตามยอดส่วนลดในหมวดฝากเลี้ยงและค่ารักษาเพื่อป้องกันกำไรรั่วไหล
+            </p>
           </div>
         </div>
       </div>

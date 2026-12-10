@@ -13,6 +13,9 @@ import {
   ChevronLeft,
   Play,
   Check,
+  Syringe,
+  BugOff,
+  ShoppingCart,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collection, getDocs, query, orderBy, doc, updateDoc } from "firebase/firestore";
@@ -22,7 +25,7 @@ import { db } from "@/lib/firebase/config";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchBar } from "@/components/ui/SearchBar";
 import { StatCard } from "@/components/ui/StatCard";
-import { fetchCoreDirectory, QUERY_KEYS } from "@/lib/queries";
+import { fetchCoreDirectory, fetchPetPreventionAlerts, QUERY_KEYS } from "@/lib/queries";
 
 const GROOMING_SERVICES: Record<string, string> = {
   bath: "อาบน้ำ",
@@ -65,6 +68,12 @@ export default function GroomingPage() {
     queryFn: fetchRawGrooming,
   });
 
+  const { data: preventionAlerts } = useQuery({
+    queryKey: QUERY_KEYS.petPreventionAlerts,
+    queryFn: fetchPetPreventionAlerts,
+    staleTime: 5 * 60 * 1000,
+  });
+
   const todayStr = useMemo(() => format(new Date(), "yyyy-MM-dd"), []);
 
   const queues = useMemo(() => {
@@ -84,9 +93,11 @@ export default function GroomingPage() {
 
       return {
         id: data.id,
+        petId: data.petId || "",
         petName: pet?.name || "ไม่ทราบชื่อสัตว์",
         petSpecies: pet?.species || "สุนัข",
         petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
+        isDeceased: pet?.status === "เสียชีวิตแล้ว",
         owner: owner?.name || "ไม่ทราบชื่อเจ้าของ",
         ownerPhone: owner?.phone || "",
         ownerId: owner?.id || null,
@@ -317,6 +328,34 @@ export default function GroomingPage() {
                               </span>
                             </Link>
                             <p className="text-xs text-slate-500 truncate">{q.owner}</p>
+                            {!q.isDeceased && q.petId && preventionAlerts?.get(q.petId) && (
+                              <div className="flex flex-wrap gap-1 mt-1">
+                                {preventionAlerts.get(q.petId)?.vaccine && (
+                                  <Link
+                                    href={`/vaccine/new?petId=${q.petId}`}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100"
+                                    title={`นัด: ${preventionAlerts.get(q.petId)!.vaccine!.dueDate}`}
+                                  >
+                                    <Syringe size={10} />
+                                    {preventionAlerts.get(q.petId)!.vaccine!.diffDays > 0
+                                      ? `ขาดวัคซีน ${preventionAlerts.get(q.petId)!.vaccine!.diffDays} วัน`
+                                      : "ถึงนัดวัคซีน"}
+                                  </Link>
+                                )}
+                                {preventionAlerts.get(q.petId)?.parasite && (
+                                  <Link
+                                    href={`/parasite/new?petId=${q.petId}`}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200 hover:bg-teal-100"
+                                    title={`นัด: ${preventionAlerts.get(q.petId)!.parasite!.dueDate}`}
+                                  >
+                                    <BugOff size={10} />
+                                    {preventionAlerts.get(q.petId)!.parasite!.diffDays > 0
+                                      ? `ขาดปรสิต ${preventionAlerts.get(q.petId)!.parasite!.diffDays} วัน`
+                                      : "ถึงนัดปรสิต"}
+                                  </Link>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -400,6 +439,14 @@ export default function GroomingPage() {
                             >
                               <Check size={13} /> เสร็จสิ้น
                             </button>
+                          )}
+                          {q.status === "เสร็จแล้ว" && q.petId && (
+                            <Link
+                              href={`/pos?petId=${q.petId}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-600 hover:text-white transition-colors"
+                            >
+                              <ShoppingCart size={12} /> คิดเงิน
+                            </Link>
                           )}
                           <Link
                             href={q.ownerId ? `/patients/${q.ownerId}` : "/patients"}
