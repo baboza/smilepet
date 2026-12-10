@@ -253,6 +253,7 @@ const fetchOwnerProfile = async (id: string) => {
     phone: ownerData.phone || "",
     lineId: ownerData.lineId || "",
     address: ownerData.address || "",
+    photoUrl: ownerData.photoUrl || "",
     pets,
   };
 };
@@ -417,9 +418,26 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
             <section className="bg-white p-5 rounded-2xl border border-slate-200/80 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-11 h-11 rounded-xl bg-mint-50 text-mint-700 border border-mint-100 flex items-center justify-center font-bold text-base shrink-0">
-                    {profile.name.charAt(0)}
-                  </div>
+                  {profile.photoUrl ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewImage({ url: profile.photoUrl, name: profile.name })
+                      }
+                      title="คลิกเพื่อดูรูปขนาดใหญ่"
+                      className="shrink-0 rounded-full overflow-hidden border border-slate-200 focus:outline-none focus:ring-2 focus:ring-mint-500"
+                    >
+                      <img
+                        src={profile.photoUrl}
+                        alt={profile.name}
+                        className="w-12 h-12 object-cover"
+                      />
+                    </button>
+                  ) : (
+                    <div className="w-11 h-11 rounded-xl bg-mint-50 text-mint-700 border border-mint-100 flex items-center justify-center font-bold text-base shrink-0">
+                      {profile.name.charAt(0)}
+                    </div>
+                  )}
                   <div className="min-w-0">
                     <h2 className="text-base font-bold text-slate-900 truncate">{profile.name}</h2>
                     <p className="text-xs text-slate-400">

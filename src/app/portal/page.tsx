@@ -175,7 +175,10 @@ export default function CustomerPortalPage() {
   const [ownerName, setOwnerName] = useState("");
   const [ownerLineId, setOwnerLineId] = useState("");
   const [ownerAddress, setOwnerAddress] = useState("");
+  const [ownerImageFile, setOwnerImageFile] = useState<File | null>(null);
+  const [ownerImagePreview, setOwnerImagePreview] = useState<string | null>(null);
   const [isSavingOwner, setIsSavingOwner] = useState(false);
+  const ownerFileInputRef = useRef<HTMLInputElement>(null);
 
   // Edit Pet Modal State
   const [editingPet, setEditingPet] = useState<any>(null);
@@ -309,7 +312,17 @@ export default function CustomerPortalPage() {
     setOwnerName(portalData.owner.name || "");
     setOwnerLineId(portalData.owner.lineId === "-" ? "" : portalData.owner.lineId || "");
     setOwnerAddress(portalData.owner.address === "-" ? "" : portalData.owner.address || "");
+    setOwnerImageFile(null);
+    setOwnerImagePreview(portalData.owner.photoUrl || null);
     setEditOwnerOpen(true);
+  };
+
+  const handleOwnerFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setOwnerImageFile(file);
+      setOwnerImagePreview(URL.createObjectURL(file));
+    }
   };
 
   const handleSaveOwner = async (e: React.FormEvent) => {
@@ -321,10 +334,17 @@ export default function CustomerPortalPage() {
     }
     setIsSavingOwner(true);
     try {
+      let finalOwnerPhotoUrl = portalData.owner.photoUrl || "";
+      if (ownerImageFile) {
+        const path = `owners/${Date.now()}_${ownerImageFile.name}`;
+        finalOwnerPhotoUrl = await uploadImage(ownerImageFile, path);
+      }
+
       await updateDoc(doc(db, "owners", portalData.owner.id), {
         name: ownerName.trim(),
         lineId: ownerLineId.trim(),
         address: ownerAddress.trim(),
+        photoUrl: finalOwnerPhotoUrl,
         updatedAt: new Date().toISOString(),
       });
       await queryClient.invalidateQueries({ queryKey: ["customer-portal", activePhone] });
@@ -583,9 +603,17 @@ export default function CustomerPortalPage() {
       <header className="bg-white border-b border-slate-200/80 sticky top-0 z-30">
         <div className="max-w-4xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-mint-600 text-white flex items-center justify-center shrink-0">
-              <PawPrint size={18} />
-            </div>
+            {portalData?.owner?.photoUrl ? (
+              <img
+                src={portalData.owner.photoUrl}
+                alt={portalData.owner.name || "Owner"}
+                className="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-mint-600 text-white flex items-center justify-center shrink-0">
+                <PawPrint size={18} />
+              </div>
+            )}
             <div className="min-w-0">
               <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
                 {portalData?.owner?.name || "สมุดสุขภาพสัตว์เลี้ยง"}
@@ -889,6 +917,36 @@ export default function CustomerPortalPage() {
             </div>
 
             <form onSubmit={handleSaveOwner} className="space-y-3">
+              {/* Owner Photo Upload */}
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => ownerFileInputRef.current?.click()}
+                  className="relative w-24 h-24 rounded-full border-2 border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 flex flex-col items-center justify-center overflow-hidden transition-colors"
+                >
+                  {ownerImagePreview ? (
+                    <img
+                      src={ownerImagePreview}
+                      alt={ownerName || "Owner"}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <>
+                      <Camera size={24} className="text-slate-400 mb-1" />
+                      <span className="text-[10px] text-slate-500 font-medium">เพิ่มรูป</span>
+                    </>
+                  )}
+                </button>
+                <span className="text-[11px] text-slate-500">แตะที่รูปเพื่ออัปโหลดรูปเจ้าของ</span>
+                <input
+                  ref={ownerFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleOwnerFileChange}
+                  className="hidden"
+                />
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   เบอร์โทรศัพท์ (ใช้สำหรับเข้าสู่ระบบ)

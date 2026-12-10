@@ -386,9 +386,17 @@ export default function PatientsPage() {
                             >
                               <td className="py-3.5 px-5">
                                 <div className="flex items-center gap-3 min-w-0">
-                                  <div className="w-9 h-9 rounded-xl bg-mint-50 text-mint-700 border border-mint-100 flex items-center justify-center font-bold text-xs shrink-0">
-                                    {owner.name.charAt(0)}
-                                  </div>
+                                  {owner.photoUrl ? (
+                                    <img
+                                      src={owner.photoUrl}
+                                      alt={owner.name}
+                                      className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0"
+                                    />
+                                  ) : (
+                                    <div className="w-9 h-9 rounded-xl bg-mint-50 text-mint-700 border border-mint-100 flex items-center justify-center font-bold text-xs shrink-0">
+                                      {owner.name.charAt(0)}
+                                    </div>
+                                  )}
                                   <div className="min-w-0">
                                     <p className="font-semibold text-slate-900 group-hover:text-mint-700 transition-colors truncate">
                                       {owner.name}

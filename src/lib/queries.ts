@@ -7,6 +7,7 @@ export interface OwnerRecord {
   phone?: string;
   address?: string;
   lineId?: string;
+  photoUrl?: string;
   createdAt?: string;
   [key: string]: any;
 }
