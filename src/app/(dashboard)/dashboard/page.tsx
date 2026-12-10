@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useEffect } from "react";
+import { useMemo, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -25,9 +25,13 @@ import {
   AlertTriangle,
   Receipt,
   ShoppingCart,
+  Banknote,
+  QrCode,
+  TrendingUp,
+  TrendingDown,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { collection, query, where, getDocs, getCountFromServer, onSnapshot } from "firebase/firestore";
+import { collection, doc, query, where, getDocs, getCountFromServer, onSnapshot, updateDoc } from "firebase/firestore";
 import { startOfDay, format } from "date-fns";
 import {
   AreaChart,
@@ -217,6 +221,10 @@ const fetchDashboardOperational = async () => {
     rawAdmits: admitActiveSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
     rawBoardings: boardingActiveSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
     rawGroomings: groomingTodaySnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
+    rawOpdsToday: opdDocs.docs
+      .map((d) => ({ id: d.id, ...(d.data() as any) }))
+      .filter((o) => (o.createdAt || "") >= todayStart)
+      .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "")),
     rawDueReminders: [
       ...vacDueSnap.docs.map((d) => ({
         id: `vac-${d.id}`,
@@ -237,14 +245,102 @@ const fetchDashboardOperational = async () => {
   };
 };
 
+const getBangkokDateKey = (isoOrDate: string | Date) => {
+  const d = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
+  if (isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+};
+
 const fetchTodayLoyverseRevenue = async () => {
   try {
-    const res = await fetch("/api/loyverse/receipts");
+    const now = new Date();
+    const startOf7DaysTH = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
+    startOf7DaysTH.setDate(startOf7DaysTH.getDate() - 6);
+    startOf7DaysTH.setHours(0, 0, 0, 0);
+
+    const minIso = new Date(startOf7DaysTH.getTime() - 7 * 60 * 60 * 1000).toISOString().split(".")[0] + "Z";
+    const maxIso = now.toISOString().split(".")[0] + "Z";
+
+    const res = await fetch(
+      `/api/loyverse/receipts?min=${encodeURIComponent(minIso)}&max=${encodeURIComponent(maxIso)}`
+    );
     if (!res.ok) return null;
     const data = await res.json();
+    const receipts: any[] = Array.isArray(data.receipts) ? data.receipts : [];
+
+    const todayKey = getBangkokDateKey(now);
+    const yesterdayDate = new Date(now);
+    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+    const yesterdayKey = getBangkokDateKey(yesterdayDate);
+
+    let totalRevenue = 0;
+    let receiptCount = 0;
+    let cashRevenue = 0;
+    let transferRevenue = 0;
+    let otherRevenue = 0;
+    let yesterdayRevenue = 0;
+    let last7Total = 0;
+
+    for (const r of receipts) {
+      if (r.receipt_type === "REFUND") continue;
+      const amt = Number(r.total_money || 0);
+      const rKey = getBangkokDateKey(r.receipt_date || r.created_at);
+      last7Total += amt;
+
+      if (rKey === yesterdayKey) {
+        yesterdayRevenue += amt;
+      }
+
+      if (rKey === todayKey) {
+        totalRevenue += amt;
+        receiptCount++;
+
+        const payments: any[] = Array.isArray(r.payments) ? r.payments : [];
+        if (payments.length === 0) {
+          otherRevenue += amt;
+        } else {
+          for (const p of payments) {
+            const pAmt = Number(p.money_amount ?? amt);
+            const name = String(p.name || p.type || "").toLowerCase();
+            if (name.includes("สด") || name.includes("cash")) {
+              cashRevenue += pAmt;
+            } else if (
+              name.includes("โอน") ||
+              name.includes("qr") ||
+              name.includes("prompt") ||
+              name.includes("พร้อมเพย์") ||
+              name.includes("transfer") ||
+              name.includes("bank")
+            ) {
+              transferRevenue += pAmt;
+            } else {
+              otherRevenue += pAmt;
+            }
+          }
+        }
+      }
+    }
+
+    const avg7DayRevenue = Math.round(last7Total / 7);
+    const diffPercent =
+      yesterdayRevenue > 0
+        ? Math.round(((totalRevenue - yesterdayRevenue) / yesterdayRevenue) * 100)
+        : null;
+
     return {
-      totalRevenue: data.totalRevenue ?? 0,
-      receiptCount: Array.isArray(data.receipts) ? data.receipts.length : 0,
+      totalRevenue,
+      receiptCount,
+      cashRevenue,
+      transferRevenue,
+      otherRevenue,
+      yesterdayRevenue,
+      avg7DayRevenue,
+      diffPercent,
     };
   } catch {
     return null;
@@ -256,6 +352,21 @@ export default function DashboardPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { openSearch } = useSearchStore();
+  const [updatingGroomId, setUpdatingGroomId] = useState<string | null>(null);
+
+  const handleGroomingStatusChange = async (id: string, nextStatus: string) => {
+    setUpdatingGroomId(id);
+    try {
+      await updateDoc(doc(db, "grooming_queues", id), { status: nextStatus });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-operational"] });
+      queryClient.invalidateQueries({ queryKey: ["groomingQueues"] });
+    } catch (error) {
+      console.error("Update grooming status error:", error);
+      alert("เกิดข้อผิดพลาดในการอัปเดตสถานะคิวอาบน้ำ");
+    } finally {
+      setUpdatingGroomId(null);
+    }
+  };
 
   const { data: clinic } = useQuery({
     queryKey: QUERY_KEYS.clinicSettings,
@@ -396,6 +507,7 @@ export default function DashboardPage() {
         admits: [],
         boardings: [],
         groomings: [],
+        opdsToday: [],
         reminders: [],
         alerts: { dueCheckoutToday: 0, overdueReminders: 0 },
       };
@@ -480,6 +592,34 @@ export default function DashboardPage() {
       };
     });
 
+    const opdsToday = (ops.rawOpdsToday || []).map((o: any) => {
+      const pet = directory.petsMap.get(o.petId);
+      const owner = pet ? directory.ownersMap.get(pet.ownerId) : undefined;
+      const diagList = Array.isArray(o.diagnosis)
+        ? o.diagnosis
+        : typeof o.diagnosis === "string" && o.diagnosis.trim()
+          ? [o.diagnosis.trim()]
+          : [];
+      const summary = [...diagList, o.diagnosisOthers].filter(Boolean).join(", ");
+      const timeStr = o.createdAt
+        ? new Date(o.createdAt).toLocaleTimeString("th-TH", {
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        : "-";
+      return {
+        id: o.id,
+        petName: pet?.name || "ไม่ทราบชื่อ",
+        petSpecies: pet?.species || "สุนัข",
+        petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
+        ownerName: owner?.name || "ไม่ทราบ",
+        ownerId: owner?.id || null,
+        title: o.treatmentType || "ตรวจรักษา (OPD)",
+        summary: summary || "บันทึกการตรวจรักษา",
+        time: timeStr,
+      };
+    });
+
     const reminders = (ops.rawDueReminders || [])
       .filter((r: any) => {
         const pet = directory.petsMap.get(r.petId);
@@ -512,6 +652,7 @@ export default function DashboardPage() {
       admits,
       boardings,
       groomings,
+      opdsToday,
       reminders,
       alerts: { dueCheckoutToday, overdueReminders },
     };
@@ -662,7 +803,15 @@ export default function DashboardPage() {
             <StatCard
               title="ยอดขายวันนี้ (Loyverse)"
               value={revenueDisplay}
-              subtitle={revLoading ? "กำลังโหลดบิล..." : `${receiptCount} บิลวันนี้ • ดูรายละเอียด`}
+              subtitle={
+                revLoading
+                  ? "กำลังโหลดบิล..."
+                  : `${receiptCount} บิลวันนี้${
+                      todayRevenue?.diffPercent != null
+                        ? ` (${todayRevenue.diffPercent >= 0 ? "+" : ""}${todayRevenue.diffPercent}% จากเมื่อวาน)`
+                        : ""
+                    }`
+              }
               icon={DollarSign}
               colorScheme="mint"
               onClick={() => router.push("/sales")}
@@ -670,9 +819,257 @@ export default function DashboardPage() {
           </div>
         </section>
 
+        {/* Daily Revenue Breakdown & Comparison Strip (Loyverse) */}
+        <section className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+            <div className="flex items-center gap-2">
+              <Receipt size={16} className="text-mint-600" />
+              <h2 className="text-sm font-bold text-slate-900">
+                สรุปยอดขายวันนี้แยกช่องทางชำระเงิน (Loyverse)
+              </h2>
+            </div>
+            <Link
+              href="/sales"
+              className="text-xs font-semibold text-mint-700 hover:text-mint-800 inline-flex items-center gap-1"
+            >
+              ดูบิลทั้งหมด ({receiptCount} บิล) <ArrowUpRight size={14} />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {/* Cash */}
+            <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-100">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
+                <Banknote size={14} /> เงินสด (Cash)
+              </div>
+              <p className="text-lg sm:text-xl font-bold text-slate-900 mt-1 tabular-nums">
+                {revLoading
+                  ? "..."
+                  : `฿${new Intl.NumberFormat("th-TH").format(todayRevenue?.cashRevenue ?? 0)}`}
+              </p>
+              <p className="text-[11px] text-emerald-700/80 mt-0.5">
+                {todayRevenue?.totalRevenue
+                  ? `${Math.round(((todayRevenue.cashRevenue || 0) / todayRevenue.totalRevenue) * 100)}% ของยอดวันนี้`
+                  : "ยอดเงินสดในเก๊ะ"}
+              </p>
+            </div>
+
+            {/* Transfer / QR */}
+            <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-100">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-800">
+                <QrCode size={14} /> โอนเงิน / QR
+              </div>
+              <p className="text-lg sm:text-xl font-bold text-slate-900 mt-1 tabular-nums">
+                {revLoading
+                  ? "..."
+                  : `฿${new Intl.NumberFormat("th-TH").format(todayRevenue?.transferRevenue ?? 0)}`}
+              </p>
+              <p className="text-[11px] text-blue-700/80 mt-0.5">
+                {todayRevenue?.totalRevenue
+                  ? `${Math.round(((todayRevenue.transferRevenue || 0) / todayRevenue.totalRevenue) * 100)}% ของยอดวันนี้`
+                  : "ยอดโอนเข้าบัญชี"}
+                {todayRevenue?.otherRevenue ? ` • อื่นๆ ฿${todayRevenue.otherRevenue.toLocaleString()}` : ""}
+              </p>
+            </div>
+
+            {/* Yesterday Comparison */}
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                <span>เทียบกับเมื่อวาน</span>
+                {todayRevenue?.diffPercent != null && (
+                  <span
+                    className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-bold ${
+                      todayRevenue.diffPercent >= 0
+                        ? "bg-mint-100 text-mint-800"
+                        : "bg-red-100 text-red-700"
+                    }`}
+                  >
+                    {todayRevenue.diffPercent >= 0 ? (
+                      <TrendingUp size={11} />
+                    ) : (
+                      <TrendingDown size={11} />
+                    )}
+                    {todayRevenue.diffPercent >= 0 ? "+" : ""}
+                    {todayRevenue.diffPercent}%
+                  </span>
+                )}
+              </div>
+              <p className="text-lg sm:text-xl font-bold text-slate-900 mt-1 tabular-nums">
+                {revLoading
+                  ? "..."
+                  : `฿${new Intl.NumberFormat("th-TH").format(todayRevenue?.yesterdayRevenue ?? 0)}`}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">ยอดขายรวมเมื่อวาน</p>
+            </div>
+
+            {/* 7-Day Average */}
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                <Clock size={14} className="text-indigo-500" /> เฉลี่ย 7 วันล่าสุด
+              </div>
+              <p className="text-lg sm:text-xl font-bold text-slate-900 mt-1 tabular-nums">
+                {revLoading
+                  ? "..."
+                  : `฿${new Intl.NumberFormat("th-TH").format(todayRevenue?.avg7DayRevenue ?? 0)}`}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">ยอดขายเฉลี่ยต่อวัน</p>
+            </div>
+          </div>
+        </section>
+
+        {/* Top Daily Operations Strip: Grooming Today & OPD Treatments Today */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Today's Grooming Queue */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
+            <div className="flex items-center justify-between mb-3.5">
+              <div className="flex items-center gap-2">
+                <Scissors size={16} className="text-purple-600" />
+                <h2 className="text-sm font-bold text-slate-900">คิวอาบน้ำตัดขนวันนี้</h2>
+                <span className="px-2 py-0.5 text-[11px] font-bold bg-purple-50 text-purple-700 rounded-full tabular-nums">
+                  {agenda.groomings.length}
+                </span>
+              </div>
+              <Link
+                href="/grooming"
+                className="text-xs font-semibold text-purple-700 hover:text-purple-800 inline-flex items-center gap-1"
+              >
+                จัดการคิว <ArrowUpRight size={14} />
+              </Link>
+            </div>
+
+            {opsLoading ? (
+              <div className="space-y-2">
+                {[...Array(3)].map((_, i) => (
+                  <div key={i} className="h-12 rounded-xl bg-slate-50 animate-pulse" />
+                ))}
+              </div>
+            ) : agenda.groomings.length > 0 ? (
+              <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto pr-1">
+                {agenda.groomings.map((g: any) => {
+                  const isDone = g.status === "เสร็จสิ้น" || g.status === "เสร็จแล้ว";
+                  const isWorking = g.status === "กำลังอาบ" || g.status === "กำลังทำ";
+                  const isBusy = updatingGroomId === g.id;
+
+                  return (
+                    <div
+                      key={g.id}
+                      className="flex items-center justify-between gap-2.5 py-2.5 hover:bg-purple-50/30 -mx-2 px-2 rounded-lg transition-colors"
+                    >
+                      <Link
+                        href={g.ownerId ? `/patients/${g.ownerId}` : "/grooming"}
+                        className="flex items-center gap-2.5 min-w-0 flex-1"
+                      >
+                        <PetAvatar
+                          imageUrl={g.petImageUrl}
+                          name={g.petName}
+                          species={g.petSpecies}
+                          bgClass="bg-purple-50"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 truncate">
+                            {g.petName}
+                          </p>
+                          <p className="text-xs text-slate-500 truncate">
+                            {g.ownerName} • {g.service}
+                          </p>
+                        </div>
+                      </Link>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <select
+                          value={g.status}
+                          disabled={isBusy}
+                          onChange={(e) => handleGroomingStatusChange(g.id, e.target.value)}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-bold border outline-none cursor-pointer disabled:opacity-50 ${
+                            isDone
+                              ? "bg-mint-50 text-mint-700 border-mint-200"
+                              : isWorking
+                                ? "bg-amber-50 text-amber-700 border-amber-200"
+                                : "bg-purple-50 text-purple-700 border-purple-200"
+                          }`}
+                        >
+                          <option value="รอดำเนินการ">รอดำเนินการ</option>
+                          <option value="กำลังทำ">กำลังทำ</option>
+                          <option value="เสร็จแล้ว">เสร็จแล้ว</option>
+                          {!["รอดำเนินการ", "กำลังทำ", "เสร็จแล้ว"].includes(g.status) && (
+                            <option value={g.status}>{g.status}</option>
+                          )}
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="py-8 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+                ไม่มีคิวอาบน้ำตัดขนในวันนี้
+              </div>
+            )}
+          </div>
+
+          {/* Today's OPD Treatments */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
+            <div className="flex items-center justify-between mb-3.5">
+              <div className="flex items-center gap-2">
+                <Stethoscope size={16} className="text-blue-600" />
+                <h2 className="text-sm font-bold text-slate-900">การรักษาวันนี้ (OPD)</h2>
+                <span className="px-2 py-0.5 text-[11px] font-bold bg-blue-50 text-blue-700 rounded-full tabular-nums">
+                  {agenda.opdsToday.length}
+                </span>
+              </div>
+              <Link
+                href="/opd"
+                className="text-xs font-semibold text-blue-700 hover:text-blue-800 inline-flex items-center gap-1"
+              >
+                ทั้งหมด <ArrowUpRight size={14} />
+              </Link>
+            </div>
+
+            {opsLoading ? (
+              <div className="space-y-2">
+                {[...Array(3)].map((_, i) => (
+                  <div key={i} className="h-12 rounded-xl bg-slate-50 animate-pulse" />
+                ))}
+              </div>
+            ) : agenda.opdsToday.length > 0 ? (
+              <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto pr-1">
+                {agenda.opdsToday.map((o: any) => (
+                  <Link
+                    key={o.id}
+                    href={o.ownerId ? `/patients/${o.ownerId}` : "/opd"}
+                    className="flex items-center justify-between gap-2.5 py-2.5 hover:bg-blue-50/40 -mx-2 px-2 rounded-lg transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <PetAvatar
+                        imageUrl={o.petImageUrl}
+                        name={o.petName}
+                        species={o.petSpecies}
+                        bgClass="bg-blue-50"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 truncate">{o.petName}</p>
+                        <p className="text-xs text-slate-500 truncate">
+                          {o.ownerName} • {o.title} ({o.summary})
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg tabular-nums">
+                      {o.time}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <div className="py-8 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+                ยังไม่มีบันทึกการรักษาในวันนี้
+              </div>
+            )}
+          </div>
+        </section>
+
         {/* Main 2-Column Enterprise Content */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left 7 columns: 7-day trend + Grooming Today + Demographics */}
+          {/* Left 7 columns: 7-day trend + Demographics */}
           <div className="lg:col-span-7 space-y-5">
             {/* 7-Day Trend Chart */}
             <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
@@ -730,70 +1127,6 @@ export default function DashboardPage() {
                   </ResponsiveContainer>
                 )}
               </div>
-            </div>
-
-            {/* Today's Grooming Queue */}
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-5">
-              <div className="flex items-center justify-between mb-3.5">
-                <div className="flex items-center gap-2">
-                  <Scissors size={16} className="text-purple-600" />
-                  <h2 className="text-sm font-bold text-slate-900">คิวอาบน้ำตัดขนวันนี้</h2>
-                  <span className="px-2 py-0.5 text-[11px] font-bold bg-purple-50 text-purple-700 rounded-full tabular-nums">
-                    {agenda.groomings.length}
-                  </span>
-                </div>
-                <Link href="/grooming" className="text-xs font-semibold text-purple-700 hover:text-purple-800 inline-flex items-center gap-1">
-                  จัดการคิว <ArrowUpRight size={14} />
-                </Link>
-              </div>
-
-              {opsLoading ? (
-                <div className="space-y-2">
-                  {[...Array(2)].map((_, i) => (
-                    <div key={i} className="h-12 rounded-xl bg-slate-50 animate-pulse" />
-                  ))}
-                </div>
-              ) : agenda.groomings.length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {agenda.groomings.slice(0, 6).map((g: any) => (
-                    <Link
-                      key={g.id}
-                      href="/grooming"
-                      className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-slate-50/80 hover:bg-purple-50/50 border border-slate-100 transition-colors"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <PetAvatar
-                          imageUrl={g.petImageUrl}
-                          name={g.petName}
-                          species={g.petSpecies}
-                          bgClass="bg-purple-50"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-slate-900 truncate">{g.petName}</p>
-                          <p className="text-[11px] text-slate-500 truncate">
-                            {g.ownerName} • {g.service}
-                          </p>
-                        </div>
-                      </div>
-                      <span
-                        className={`shrink-0 px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                          g.status === "เสร็จสิ้น" || g.status === "เสร็จแล้ว"
-                            ? "bg-mint-50 text-mint-700"
-                            : g.status === "กำลังอาบ" || g.status === "กำลังทำ"
-                              ? "bg-blue-50 text-blue-700"
-                              : "bg-purple-100 text-purple-700"
-                        }`}
-                      >
-                        {g.status}
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              ) : (
-                <div className="py-6 text-center text-xs text-slate-400 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
-                  ไม่มีคิวอาบน้ำตัดขนในวันนี้
-                </div>
-              )}
             </div>
 
             {/* Pet Demographics Overview */}
