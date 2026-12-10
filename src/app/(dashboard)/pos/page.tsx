@@ -3,7 +3,7 @@
 import { useState, useMemo, useRef, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { doc, setDoc, updateDoc } from "firebase/firestore";
+import { collection, doc, getDocs, query, setDoc, updateDoc, where } from "firebase/firestore";
 import {
   ShoppingCart,
   Plus,
@@ -72,6 +72,8 @@ function PosContent() {
   const initialPetId = searchParams.get("petId") || "";
   const initialGroomingId = searchParams.get("groomingId") || "";
   const initialOpdId = searchParams.get("opdId") || "";
+  const initialHotelId = searchParams.get("hotelId") || "";
+  const initialAdmitId = searchParams.get("admitId") || "";
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ทั้งหมด");
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -283,6 +285,68 @@ function PosContent() {
 
       // Auto-link to pet in Firestore if selected
       if (selectedPet) {
+        const bkkToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(
+          new Date(nowIso)
+        );
+        let resolvedGroomingId = initialGroomingId;
+        let resolvedOpdId = initialOpdId;
+        let resolvedHotelId = initialHotelId;
+
+        if (!resolvedGroomingId || !resolvedOpdId || !resolvedHotelId) {
+          const [groomSnap, opdSnap, hotelSnap] = await Promise.all([
+            !resolvedGroomingId
+              ? getDocs(query(collection(db, "grooming_queues"), where("petId", "==", selectedPet.id)))
+              : Promise.resolve(null),
+            !resolvedOpdId
+              ? getDocs(query(collection(db, "opd_records"), where("petId", "==", selectedPet.id)))
+              : Promise.resolve(null),
+            !resolvedHotelId
+              ? getDocs(query(collection(db, "hotel_bookings"), where("petId", "==", selectedPet.id)))
+              : Promise.resolve(null),
+          ]);
+
+          if (groomSnap) {
+            const matchG = groomSnap.docs.find((d) => {
+              const g = d.data();
+              if (g.receiptNumber) return false;
+              const gDate =
+                g.bookingDate ||
+                (g.createdAt
+                  ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(
+                      new Date(g.createdAt)
+                    )
+                  : "");
+              return gDate === bkkToday;
+            });
+            if (matchG) resolvedGroomingId = matchG.id;
+          }
+
+          if (opdSnap) {
+            const matchO = opdSnap.docs.find((d) => {
+              const o = d.data();
+              if (o.receiptNumber) return false;
+              const oDate =
+                o.date ||
+                (o.createdAt
+                  ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(
+                      new Date(o.createdAt)
+                    )
+                  : "");
+              return oDate === bkkToday;
+            });
+            if (matchO) resolvedOpdId = matchO.id;
+          }
+
+          if (hotelSnap) {
+            const matchH = hotelSnap.docs.find((d) => {
+              const h = d.data();
+              if (h.receiptNumber) return false;
+              return h.status === "เช็คอินแล้ว" || h.checkOut === bkkToday || h.checkIn === bkkToday;
+            });
+            if (matchH) resolvedHotelId = matchH.id;
+          }
+        }
+
         await setDoc(doc(db, "linked_receipts", receiptNumber), {
           receipt_number: receiptNumber,
           petId: selectedPet.id,
@@ -292,26 +356,41 @@ function PosContent() {
           linkedAt: nowIso,
           receipt_date: nowIso,
           total_money: totalAmount,
-          ...(initialGroomingId ? { groomingQueueId: initialGroomingId } : {}),
-          ...(initialOpdId ? { opdRecordId: initialOpdId } : {}),
+          ...(resolvedGroomingId ? { groomingQueueId: resolvedGroomingId } : {}),
+          ...(resolvedOpdId ? { opdRecordId: resolvedOpdId } : {}),
+          ...(resolvedHotelId ? { hotelBookingId: resolvedHotelId } : {}),
+          ...(initialAdmitId ? { admitRecordId: initialAdmitId } : {}),
           line_items: cart.map((it) => ({
             item_name: it.name,
             quantity: it.quantity,
             total_money: it.price * it.quantity,
           })),
         });
-        if (initialGroomingId) {
-          await updateDoc(doc(db, "grooming_queues", initialGroomingId), {
+        if (resolvedGroomingId) {
+          await updateDoc(doc(db, "grooming_queues", resolvedGroomingId), {
             receiptNumber,
             paid: true,
           });
           queryClient.invalidateQueries({ queryKey: ["groomingQueues"] });
         }
-        if (initialOpdId) {
-          await updateDoc(doc(db, "opd_records", initialOpdId), {
+        if (resolvedOpdId) {
+          await updateDoc(doc(db, "opd_records", resolvedOpdId), {
             receiptNumber,
           });
           queryClient.invalidateQueries({ queryKey: ["opdRecords"] });
+        }
+        if (resolvedHotelId) {
+          await updateDoc(doc(db, "hotel_bookings", resolvedHotelId), {
+            receiptNumber,
+            paid: true,
+          });
+          queryClient.invalidateQueries({ queryKey: ["hotelBookings"] });
+        }
+        if (initialAdmitId) {
+          await updateDoc(doc(db, "admit_records", initialAdmitId), {
+            receiptNumber,
+          });
+          queryClient.invalidateQueries({ queryKey: ["admitRecords"] });
         }
       }
 

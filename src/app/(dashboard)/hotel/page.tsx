@@ -15,6 +15,7 @@ import {
   Clock,
   ClipboardList,
   HeartPulse,
+  ShoppingCart,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collection, getDocs, query, orderBy, doc, updateDoc } from "firebase/firestore";
@@ -80,6 +81,7 @@ export default function HotelPage() {
 
       return {
         id: data.id,
+        petId: data.petId || "",
         petName: pet?.name || "ไม่ทราบชื่อสัตว์",
         petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
         owner: owner?.name || "ไม่ทราบชื่อเจ้าของ",
@@ -92,6 +94,7 @@ export default function HotelPage() {
         days,
         totalCost: data.totalCost || null,
         status: data.status || "เช็คอินแล้ว",
+        receiptNumber: data.receiptNumber || "",
         isDueToday: (data.status || "เช็คอินแล้ว") === "เช็คอินแล้ว" && checkOut === todayStr,
         isAdmitLinked: Boolean(data.isAdmitLinked || data.admitId),
       };
@@ -378,6 +381,19 @@ export default function HotelPage() {
 
                       <td className="py-3.5 px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
+                          {cat.petId && !cat.receiptNumber && (
+                            <Link
+                              href={`/pos?petId=${cat.petId}&hotelId=${cat.id}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-600 hover:text-white transition-colors"
+                            >
+                              <ShoppingCart size={13} /> คิดเงิน
+                            </Link>
+                          )}
+                          {cat.receiptNumber && (
+                            <span className="inline-flex items-center px-2.5 py-1.5 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200">
+                              จ่ายแล้ว #{cat.receiptNumber}
+                            </span>
+                          )}
                           {cat.status === "เช็คอินแล้ว" && (
                             <button
                               onClick={() => {
@@ -445,6 +461,19 @@ export default function HotelPage() {
                       {cat.checkIn} → {cat.actualCheckOut || cat.checkOut}
                     </span>
                     <div className="flex items-center gap-2">
+                      {cat.petId && !cat.receiptNumber && (
+                        <Link
+                          href={`/pos?petId=${cat.petId}&hotelId=${cat.id}`}
+                          className="font-semibold text-blue-600"
+                        >
+                          คิดเงิน
+                        </Link>
+                      )}
+                      {cat.receiptNumber && (
+                        <span className="font-semibold text-emerald-700">
+                          จ่ายแล้ว #{cat.receiptNumber}
+                        </span>
+                      )}
                       {cat.status === "เช็คอินแล้ว" && (
                         <button
                           onClick={() => {

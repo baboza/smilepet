@@ -526,7 +526,22 @@ export default function GroomingPage() {
                         </span>
                       ))}
                     </div>
-                    <span className="text-[11px] text-slate-400 tabular-nums shrink-0">{q.time}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {q.status === "เสร็จแล้ว" && q.petId && !q.receiptNumber && (
+                        <Link
+                          href={`/pos?petId=${q.petId}&groomingId=${q.id}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-blue-700 bg-blue-50"
+                        >
+                          <ShoppingCart size={11} /> คิดเงิน
+                        </Link>
+                      )}
+                      {q.receiptNumber && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200">
+                          จ่ายแล้ว #{q.receiptNumber}
+                        </span>
+                      )}
+                      <span className="text-[11px] text-slate-400 tabular-nums">{q.time}</span>
+                    </div>
                   </div>
                 </div>
               ))}

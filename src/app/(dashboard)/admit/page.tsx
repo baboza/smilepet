@@ -22,6 +22,7 @@ import {
   Wallet,
   Trash2,
   Syringe,
+  ShoppingCart,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collection, getDocs, query, orderBy, doc, updateDoc, addDoc } from "firebase/firestore";
@@ -694,6 +695,14 @@ export default function AdmitPage() {
                             >
                               <LogOut size={13} /> จำหน่าย
                             </button>
+                          )}
+                          {rec.petId && (
+                            <Link
+                              href={`/pos?petId=${rec.petId}&admitId=${rec.id}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-600 hover:text-white transition-colors"
+                            >
+                              <ShoppingCart size={13} /> คิดเงิน
+                            </Link>
                           )}
                           {rec.petId && (
                             <Link

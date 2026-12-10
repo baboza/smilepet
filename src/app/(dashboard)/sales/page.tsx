@@ -408,21 +408,30 @@ export default function SalesPage() {
         new Date(receiptIso)
       );
 
-      const [groomSnap, opdSnap] = await Promise.all([
+      const [groomSnap, opdSnap, hotelSnap] = await Promise.all([
         getDocs(query(collection(db, "grooming_queues"), where("petId", "==", pet.id))),
         getDocs(query(collection(db, "opd_records"), where("petId", "==", pet.id))),
+        getDocs(query(collection(db, "hotel_bookings"), where("petId", "==", pet.id))),
       ]);
 
       const matchGroom = groomSnap.docs.find((d) => {
         const g = d.data();
+        if (g.receiptNumber) return false;
         const gDate = g.bookingDate || (g.createdAt ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date(g.createdAt)) : "");
         return gDate === bkkDate;
       });
 
       const matchOpd = opdSnap.docs.find((d) => {
         const o = d.data();
+        if (o.receiptNumber) return false;
         const oDate = o.date || (o.createdAt ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date(o.createdAt)) : "");
         return oDate === bkkDate;
+      });
+
+      const matchHotel = hotelSnap.docs.find((d) => {
+        const h = d.data();
+        if (h.receiptNumber) return false;
+        return h.status === "เช็คอินแล้ว" || h.checkOut === bkkDate || h.checkIn === bkkDate;
       });
 
       await setDoc(doc(db, "linked_receipts", receipt.receipt_number), {
@@ -437,6 +446,7 @@ export default function SalesPage() {
         total_money: receipt.total_money,
         ...(matchGroom ? { groomingQueueId: matchGroom.id } : {}),
         ...(matchOpd ? { opdRecordId: matchOpd.id } : {}),
+        ...(matchHotel ? { hotelBookingId: matchHotel.id } : {}),
         line_items: receipt.line_items || [],
       });
 
@@ -449,6 +459,12 @@ export default function SalesPage() {
       if (matchOpd) {
         await updateDoc(doc(db, "opd_records", matchOpd.id), {
           receiptNumber: receipt.receipt_number,
+        });
+      }
+      if (matchHotel) {
+        await updateDoc(doc(db, "hotel_bookings", matchHotel.id), {
+          receiptNumber: receipt.receipt_number,
+          paid: true,
         });
       }
 

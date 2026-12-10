@@ -162,24 +162,34 @@ const fetchOwnerProfile = async (id: string) => {
 
       hotelSnap.docs.forEach((d) => {
         const hotel = d.data();
+        const matchedReceipt = hotel.receiptNumber
+          ? receiptsByNumber.get(String(hotel.receiptNumber))
+          : undefined;
+        if (matchedReceipt) usedReceiptDocIds.add(matchedReceipt.id);
+
         history.push({
           id: d.id,
           category: "ฝากเลี้ยง",
           date: hotel.checkIn,
-          title: `เข้าพักห้อง ${hotel.roomNumber || ""}`,
-          details: hotel,
+          title: matchedReceipt
+            ? `เข้าพักห้อง ${hotel.roomNumber || ""} • บิล #${matchedReceipt.data.receipt_number}`
+            : `เข้าพักห้อง ${hotel.roomNumber || ""}`,
+          details: matchedReceipt ? { ...hotel, linkedBill: matchedReceipt.data } : hotel,
         });
       });
 
       receiptSnap.docs.forEach((d) => {
         if (usedReceiptDocIds.has(d.id)) return;
         const receipt = d.data();
-        if (receipt.opdRecordId || receipt.groomingQueueId) {
+        if (receipt.opdRecordId || receipt.groomingQueueId || receipt.hotelBookingId) {
           const hasOpd = receipt.opdRecordId && opdSnap.docs.some((o) => o.id === receipt.opdRecordId);
           const hasGroom =
             receipt.groomingQueueId &&
             groomSnap.docs.some((g) => g.id === receipt.groomingQueueId);
-          if (hasOpd || hasGroom) return;
+          const hasHotel =
+            receipt.hotelBookingId &&
+            hotelSnap.docs.some((h) => h.id === receipt.hotelBookingId);
+          if (hasOpd || hasGroom || hasHotel) return;
         }
         const rDate = receipt.receipt_date || receipt.linkedAt;
         let dateStr = "";
@@ -1165,7 +1175,8 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
                               </div>
                             )}
 
-                            {record.category === "อาบน้ำตัดขน" && record.details.linkedBill && (
+                            {(record.category === "อาบน้ำตัดขน" || record.category === "ฝากเลี้ยง") &&
+                              record.details.linkedBill && (
                               <div className="space-y-1.5">
                                 {Array.isArray(record.details.linkedBill.line_items) &&
                                   record.details.linkedBill.line_items.length > 0 && (
