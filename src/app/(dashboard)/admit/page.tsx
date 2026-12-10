@@ -19,6 +19,9 @@ import {
   Home,
   Link2,
   Edit,
+  Wallet,
+  Trash2,
+  Syringe,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collection, getDocs, query, orderBy, doc, updateDoc, addDoc } from "firebase/firestore";
@@ -66,7 +69,16 @@ export default function AdmitPage() {
   const [editAdmitDate, setEditAdmitDate] = useState("");
   const [editExpectedCheckOut, setEditExpectedCheckOut] = useState("");
   const [editDailyRate, setEditDailyRate] = useState("300");
+  const [editIsGsProgram, setEditIsGsProgram] = useState(false);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
+
+  // Installment Payment Modal State
+  const [paymentModalData, setPaymentModalData] = useState<any>(null);
+  const [payDate, setPayDate] = useState(getLocalDate());
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState<"โอนเงิน / QR" | "เงินสด">("โอนเงิน / QR");
+  const [payNote, setPayNote] = useState("");
+  const [isSavingPayment, setIsSavingPayment] = useState(false);
 
   const [dischargeModalData, setDischargeModalData] = useState<any>(null);
   const [dailyRate, setDailyRate] = useState("300");
@@ -128,6 +140,14 @@ export default function AdmitPage() {
         (data.petId ? activeHotelByPetId.get(data.petId) : null) ||
         null;
 
+      const payments: any[] = Array.isArray(data.payments) ? data.payments : [];
+      const paidTotal = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      const dailyRateNum = Number(data.dailyBoardingRate ?? linkedHotel?.dailyRate ?? 300) || 0;
+      const estimatedBoarding = days * dailyRateNum;
+      const medText = `${data.medications || ""} ${data.symptoms || ""}`.toLowerCase();
+      const isGsProgram =
+        typeof data.isGsProgram === "boolean" ? data.isGsProgram : medText.includes("gs");
+
       return {
         id: data.id,
         petId: data.petId || "",
@@ -143,11 +163,15 @@ export default function AdmitPage() {
         admitDate,
         expectedCheckOut: data.expectedCheckOut || linkedHotel?.checkOut || "",
         dischargeDate: data.dischargeDate || null,
-        dailyBoardingRate: data.dailyBoardingRate ?? linkedHotel?.dailyRate ?? 300,
+        dailyBoardingRate: dailyRateNum,
         boardingCost: data.boardingCost || null,
         treatmentCost: data.treatmentCost || null,
         totalCost: data.totalCost || null,
         days,
+        isGsProgram,
+        payments,
+        paidTotal,
+        estimatedBoarding,
         isAdmittedToday: admitDate === todayStr,
         status,
         hotelBookingId: linkedHotel?.id || data.hotelBookingId || null,
@@ -214,6 +238,7 @@ export default function AdmitPage() {
     setEditAdmitDate(rec.admitDate === "-" ? getLocalDate() : rec.admitDate);
     setEditExpectedCheckOut(rec.expectedCheckOut || "");
     setEditDailyRate(String(rec.dailyBoardingRate ?? 300));
+    setEditIsGsProgram(Boolean(rec.isGsProgram));
   };
 
   const handleEditSubmit = async () => {
@@ -228,6 +253,7 @@ export default function AdmitPage() {
         admitDate: editAdmitDate || getLocalDate(),
         expectedCheckOut: editExpectedCheckOut || "",
         dailyBoardingRate: rateNum,
+        isGsProgram: editIsGsProgram,
         updatedAt: new Date().toISOString(),
       });
 
@@ -250,6 +276,77 @@ export default function AdmitPage() {
       alert("เกิดข้อผิดพลาดในการแก้ไขข้อมูล Admit");
     } finally {
       setIsSavingEdit(false);
+    }
+  };
+
+  const openPaymentModal = (rec: any) => {
+    const remaining = Math.max(0, (rec.estimatedBoarding || 0) - (rec.paidTotal || 0));
+    setPaymentModalData(rec);
+    setPayDate(getLocalDate());
+    setPayAmount(remaining > 0 ? String(remaining) : "");
+    setPayMethod("โอนเงิน / QR");
+    setPayNote(rec.isGsProgram ? `งวดที่ ${(rec.payments?.length || 0) + 1} (ฝากเลี้ยง + ยา GS)` : `งวดที่ ${(rec.payments?.length || 0) + 1}`);
+  };
+
+  const handleAddPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paymentModalData) return;
+    const amt = Number(payAmount);
+    if (!amt || amt <= 0) {
+      alert("กรุณาระบุจำนวนเงินที่รับชำระ");
+      return;
+    }
+    setIsSavingPayment(true);
+    try {
+      const newEntry = {
+        id: `pay-${Date.now()}`,
+        date: payDate || getLocalDate(),
+        amount: amt,
+        method: payMethod,
+        note: payNote.trim(),
+        createdAt: new Date().toISOString(),
+      };
+      const updatedPayments = [...(paymentModalData.payments || []), newEntry];
+      await updateDoc(doc(db, "admit_records", paymentModalData.id), {
+        payments: updatedPayments,
+        updatedAt: new Date().toISOString(),
+      });
+      setPaymentModalData({
+        ...paymentModalData,
+        payments: updatedPayments,
+        paidTotal: updatedPayments.reduce((s: number, p: any) => s + (Number(p.amount) || 0), 0),
+      });
+      setPayAmount("");
+      setPayNote("");
+      await refetch();
+    } catch (error) {
+      console.error(error);
+      alert("เกิดข้อผิดพลาดในการบันทึกรับชำระ");
+    } finally {
+      setIsSavingPayment(false);
+    }
+  };
+
+  const handleDeletePayment = async (paymentId: string) => {
+    if (!paymentModalData) return;
+    if (!window.confirm("ต้องการลบรายการชำระเงินงวดนี้ใช่หรือไม่?")) return;
+    try {
+      const updatedPayments = (paymentModalData.payments || []).filter(
+        (p: any) => p.id !== paymentId
+      );
+      await updateDoc(doc(db, "admit_records", paymentModalData.id), {
+        payments: updatedPayments,
+        updatedAt: new Date().toISOString(),
+      });
+      setPaymentModalData({
+        ...paymentModalData,
+        payments: updatedPayments,
+        paidTotal: updatedPayments.reduce((s: number, p: any) => s + (Number(p.amount) || 0), 0),
+      });
+      await refetch();
+    } catch (error) {
+      console.error(error);
+      alert("เกิดข้อผิดพลาดในการลบรายการชำระ");
     }
   };
 
@@ -431,19 +528,19 @@ export default function AdmitPage() {
         ) : paginated.length > 0 ? (
           <>
             {/* Desktop Table */}
-            <div className="hidden md:block bg-white rounded-2xl border border-slate-200/80 overflow-visible">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                    <th className="py-3 px-5">กรง</th>
-                    <th className="py-3 px-4">สัตว์เลี้ยง & เจ้าของ</th>
-                    <th className="py-3 px-4">เบอร์โทรเจ้าของ</th>
-                    <th className="py-3 px-4">อาการ & ยาที่ให้</th>
-                    <th className="py-3 px-4">วันที่รับเข้า</th>
-                    <th className="py-3 px-4">สถานะ</th>
-                    <th className="py-3 px-5 text-right">ดำเนินการ</th>
-                  </tr>
-                </thead>
+            <div className="hidden md:block bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                      <th className="py-3 px-4">กรง</th>
+                      <th className="py-3 px-4">สัตว์เลี้ยง & เจ้าของ</th>
+                      <th className="py-3 px-4">อาการ & ยาที่ให้</th>
+                      <th className="py-3 px-4">วันที่รับเข้า</th>
+                      <th className="py-3 px-4">สถานะ</th>
+                      <th className="py-3 px-4 text-right">ดำเนินการ</th>
+                    </tr>
+                  </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {paginated.map((rec) => (
                     <tr key={rec.id} className="hover:bg-slate-50/80 transition-colors">
@@ -493,24 +590,19 @@ export default function AdmitPage() {
                               {rec.petName}
                             </Link>
                             <p className="text-xs text-slate-500 truncate">{rec.owner}</p>
+                            {rec.ownerPhone && (
+                              <a
+                                href={`tel:${rec.ownerPhone}`}
+                                className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-mint-50 text-mint-700 hover:bg-mint-600 hover:text-white border border-mint-200/80 transition-colors tabular-nums"
+                              >
+                                <Phone size={11} /> {rec.ownerPhone}
+                              </a>
+                            )}
                           </div>
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        {rec.ownerPhone ? (
-                          <a
-                            href={`tel:${rec.ownerPhone}`}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-mint-50 text-mint-700 hover:bg-mint-600 hover:text-white border border-mint-200/80 transition-colors tabular-nums"
-                          >
-                            <Phone size={13} /> {rec.ownerPhone}
-                          </a>
-                        ) : (
-                          <span className="text-xs text-slate-400">ไม่มีเบอร์โทร</span>
-                        )}
-                      </td>
-
-                      <td className="py-3.5 px-4 max-w-sm">
+                      <td className="py-3.5 px-4 max-w-xs">
                         <p className="text-xs font-semibold text-slate-800 truncate">
                           {rec.symptoms}
                         </p>
@@ -532,6 +624,18 @@ export default function AdmitPage() {
                               ? ` • คาดว่าออก ${rec.expectedCheckOut}`
                               : " • ดูตามอาการ"}
                         </p>
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
+                          {rec.isGsProgram && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200/80 tabular-nums">
+                              <Syringe size={10} /> GS Day {Math.min(84, Math.max(1, rec.days))}/84
+                            </span>
+                          )}
+                          {rec.paidTotal > 0 && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-mint-50 text-mint-700 border border-mint-200/80 tabular-nums">
+                              จ่ายแล้ว ฿{rec.paidTotal.toLocaleString()}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3.5 px-4 relative whitespace-nowrap">
@@ -569,8 +673,14 @@ export default function AdmitPage() {
                         )}
                       </td>
 
-                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
+                      <td className="py-3.5 px-4 text-right">
+                        <div className="flex flex-wrap justify-end gap-1.5 max-w-[230px] ml-auto">
+                          <button
+                            onClick={() => openPaymentModal(rec)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-mint-700 bg-mint-50 hover:bg-mint-600 hover:text-white transition-colors"
+                          >
+                            <Wallet size={13} /> รับชำระ
+                          </button>
                           <button
                             onClick={() => openEditModal(rec)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-600 hover:text-white transition-colors"
@@ -605,6 +715,7 @@ export default function AdmitPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
 
             {/* Mobile Cards */}
@@ -675,6 +786,12 @@ export default function AdmitPage() {
                       )}
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
+                      <button
+                        onClick={() => openPaymentModal(rec)}
+                        className="font-semibold text-mint-700"
+                      >
+                        รับชำระ{rec.paidTotal > 0 ? ` (฿${rec.paidTotal.toLocaleString()})` : ""}
+                      </button>
                       <button
                         onClick={() => openEditModal(rec)}
                         className="font-semibold text-amber-700"
@@ -855,6 +972,18 @@ export default function AdmitPage() {
                   </p>
                 </div>
               </div>
+
+              <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-purple-50/70 border border-purple-100 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editIsGsProgram}
+                  onChange={(e) => setEditIsGsProgram(e.target.checked)}
+                  className="w-4 h-4 accent-purple-600 rounded"
+                />
+                <span className="text-xs font-semibold text-purple-900">
+                  โปรแกรมฉีดยา GS ต่อเนื่อง (แสดงตัวนับ Day / 84)
+                </span>
+              </label>
             </div>
 
             <div className="flex gap-2 pt-2">
@@ -871,6 +1000,159 @@ export default function AdmitPage() {
               >
                 {isSavingEdit ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Installment Payment Modal (ตัดยอด / โอนเป็นงวดระหว่างแอดมิท) */}
+      {paymentModalData && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md p-5 space-y-4 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  รับชำระ / ตัดยอดระหว่างแอดมิท
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {paymentModalData.petName} (กรง {paymentModalData.cageNumber}) •{" "}
+                  {paymentModalData.owner}
+                </p>
+              </div>
+              <button
+                onClick={() => setPaymentModalData(null)}
+                className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Summary Strip */}
+            <div className="grid grid-cols-3 gap-2 text-center bg-slate-50 p-3 rounded-xl border border-slate-200/70">
+              <div>
+                <p className="text-[11px] text-slate-500">แอดมิทแล้ว</p>
+                <p className="text-sm font-bold text-slate-900 tabular-nums">
+                  {paymentModalData.days} วัน
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-500">ค่าฝากสะสม (~)</p>
+                <p className="text-sm font-bold text-orange-700 tabular-nums">
+                  ฿{(paymentModalData.estimatedBoarding || 0).toLocaleString()}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-500">จ่ายแล้วรวม</p>
+                <p className="text-sm font-bold text-mint-700 tabular-nums">
+                  ฿{(paymentModalData.paidTotal || 0).toLocaleString()}
+                </p>
+              </div>
+            </div>
+
+            {/* Add Payment Form */}
+            <form onSubmit={handleAddPayment} className="space-y-3 bg-mint-50/40 p-3.5 rounded-xl border border-mint-100">
+              <p className="text-xs font-bold text-mint-900">+ บันทึกการโอน/รับชำระงวดใหม่</p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    วันที่รับเงิน
+                  </label>
+                  <input
+                    type="date"
+                    value={payDate}
+                    onChange={(e) => setPayDate(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-xl bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    ช่องทาง
+                  </label>
+                  <select
+                    value={payMethod}
+                    onChange={(e) => setPayMethod(e.target.value as any)}
+                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-xl bg-white"
+                  >
+                    <option value="โอนเงิน / QR">โอนเงิน / QR</option>
+                    <option value="เงินสด">เงินสด</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    จำนวนเงิน (บาท) *
+                  </label>
+                  <input
+                    type="number"
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                    placeholder="เช่น 4500"
+                    required
+                    className="w-full px-2.5 py-2 text-sm font-bold border border-slate-200 rounded-xl bg-white tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    หมายเหตุงวด
+                  </label>
+                  <input
+                    type="text"
+                    value={payNote}
+                    onChange={(e) => setPayNote(e.target.value)}
+                    placeholder="เช่น ค่าฝาก 15 วัน"
+                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-xl bg-white"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={isSavingPayment}
+                className="w-full py-2.5 rounded-xl bg-mint-600 hover:bg-mint-700 text-white text-xs font-bold shadow-sm disabled:opacity-60"
+              >
+                {isSavingPayment ? "กำลังบันทึก..." : "บันทึกรับชำระงวดนี้"}
+              </button>
+            </form>
+
+            {/* Payment History List */}
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-slate-700">
+                ประวัติการโอน/ชำระ ({paymentModalData.payments?.length || 0} งวด)
+              </p>
+              {paymentModalData.payments?.length > 0 ? (
+                <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl max-h-44 overflow-y-auto">
+                  {paymentModalData.payments.map((p: any) => (
+                    <div
+                      key={p.id}
+                      className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900 tabular-nums">
+                          ฿{Number(p.amount || 0).toLocaleString()}{" "}
+                          <span className="text-[11px] font-medium text-blue-700">
+                            ({p.method})
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {p.date} {p.note ? `• ${p.note}` : ""}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePayment(p.id)}
+                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg shrink-0"
+                        title="ลบงวดนี้"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400 text-center py-4 bg-slate-50 rounded-xl">
+                  ยังไม่มีประวัติการโอนชำระระหว่างแอดมิท
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -964,11 +1246,35 @@ export default function AdmitPage() {
                 />
               </div>
 
-              <div className="flex items-center justify-between px-3.5 py-2.5 bg-slate-100 rounded-xl text-sm">
-                <span className="font-semibold text-slate-700">ยอดรวมทั้งหมด</span>
-                <span className="font-bold text-slate-900 tabular-nums">
-                  {((Number(boardingCost) || 0) + (Number(treatmentCost) || 0)).toLocaleString()} บาท
-                </span>
+              <div className="space-y-1.5 px-3.5 py-2.5 bg-slate-100 rounded-xl text-sm">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-700">ยอดรวมทั้งหมด</span>
+                  <span className="font-bold text-slate-900 tabular-nums">
+                    {((Number(boardingCost) || 0) + (Number(treatmentCost) || 0)).toLocaleString()} บาท
+                  </span>
+                </div>
+                {(dischargeModalData.paidTotal || 0) > 0 && (
+                  <>
+                    <div className="flex items-center justify-between text-xs text-mint-700">
+                      <span>หักที่โอน/จ่ายแล้วระหว่างแอดมิท</span>
+                      <span className="font-bold tabular-nums">
+                        -{(dischargeModalData.paidTotal || 0).toLocaleString()} บาท
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm pt-1 border-t border-slate-200">
+                      <span className="font-bold text-red-700">ยอดคงเหลือที่ต้องชำระเพิ่ม</span>
+                      <span className="font-extrabold text-red-700 tabular-nums">
+                        {Math.max(
+                          0,
+                          (Number(boardingCost) || 0) +
+                            (Number(treatmentCost) || 0) -
+                            (dischargeModalData.paidTotal || 0)
+                        ).toLocaleString()}{" "}
+                        บาท
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
 
               {dischargeModalData.hotelBookingId && dischargeModalData.hotelStatus === "เช็คอินแล้ว" && (

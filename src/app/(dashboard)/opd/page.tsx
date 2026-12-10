@@ -17,6 +17,7 @@ import {
   X,
   Image as ImageIcon,
   ExternalLink,
+  Syringe,
 } from "lucide-react";
 
 import { db } from "@/lib/firebase/config";
@@ -35,15 +36,20 @@ const TREATMENT_LABELS: Record<string, string> = {
 };
 
 const fetchOpdList = async () => {
-  const snap = await getDocs(
-    query(collection(db, "opd_records"), orderBy("createdAt", "desc"), limit(200))
-  );
-  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
+  const [opdSnap, gsSnap] = await Promise.all([
+    getDocs(query(collection(db, "opd_records"), orderBy("createdAt", "desc"), limit(200))),
+    getDocs(query(collection(db, "gs_records"), orderBy("date", "desc"), limit(200))),
+  ]);
+  return {
+    opd: opdSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
+    gs: gsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
+  };
 };
 
 export default function OPDPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFilter, setDateFilter] = useState<"ทั้งหมด" | "วันนี้" | "สัปดาห์นี้" | "เดือนนี้">("ทั้งหมด");
+  const [typeFilter, setTypeFilter] = useState<"ทั้งหมด" | "OPD" | "GS">("ทั้งหมด");
   const [onlyWithFiles, setOnlyWithFiles] = useState(false);
   const [itemsPerPage, setItemsPerPage] = useState(20);
   const [currentPage, setCurrentPage] = useState(1);
@@ -61,7 +67,8 @@ export default function OPDPage() {
 
   const opdRecords = useMemo(() => {
     if (!rawRecords) return [];
-    return rawRecords.map((r: any) => {
+
+    const mappedOpd = (rawRecords.opd || []).map((r: any) => {
       const pet = directory?.petsMap.get(r.petId);
       const owner = pet ? directory?.ownersMap.get(pet.ownerId) : undefined;
 
@@ -88,6 +95,7 @@ export default function OPDPage() {
 
       return {
         id: r.id,
+        recordType: "OPD" as const,
         petId: r.petId || "",
         petName: pet?.name || "ไม่ระบุชื่อ",
         petSpecies: pet?.species || "สุนัข",
@@ -107,6 +115,53 @@ export default function OPDPage() {
         timeStr: validDate && r.createdAt ? format(validDate, "HH:mm") : "",
       };
     });
+
+    const mappedGs = (rawRecords.gs || []).map((g: any) => {
+      const pet = directory?.petsMap.get(g.petId);
+      const owner = pet ? directory?.ownersMap.get(pet.ownerId) : undefined;
+
+      const rawDate = g.date
+        ? new Date(`${g.date}T10:00:00`)
+        : g.createdAt
+          ? new Date(g.createdAt)
+          : null;
+      const validDate = rawDate && !isNaN(rawDate.getTime()) ? rawDate : null;
+
+      const treatments = [
+        "ฉีด GS-441524",
+        g.doseMl ? `${g.doseMl} ml` : null,
+        g.autoDaily ? "อัตโนมัติ" : null,
+      ].filter(Boolean) as string[];
+
+      return {
+        id: `gs_${g.id}`,
+        recordType: "GS" as const,
+        dayNumber: g.dayNumber || 1,
+        doseMl: g.doseMl || "",
+        site: g.site || "",
+        petId: g.petId || "",
+        petName: pet?.name || "ไม่ระบุชื่อ",
+        petSpecies: pet?.species || "แมว",
+        petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
+        ownerName: owner?.name || "ไม่ระบุเจ้าของ",
+        ownerId: owner?.id || "",
+        chiefComplaint: "รักษา FIP (ฉีด GS-441524 รายวัน)",
+        diagnosis: `ฉีด GS เข็มที่ ${g.dayNumber || "-"}${g.site ? ` (${g.site})` : ""}`,
+        treatments,
+        attachments: [],
+        weight: g.weight || "",
+        general: g.site || "",
+        temperature: "",
+        notes: g.notes || "",
+        dateObj: validDate,
+        dateStr: validDate ? format(validDate, "dd/MM/yyyy") : g.date || "-",
+        timeStr: "",
+      };
+    });
+
+    return [...mappedOpd, ...mappedGs].sort(
+      (a, b) => (b.dateObj?.getTime() || 0) - (a.dateObj?.getTime() || 0)
+    );
   }, [rawRecords, directory]);
 
   const stats = useMemo(() => {
@@ -127,6 +182,7 @@ export default function OPDPage() {
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return opdRecords.filter((r) => {
+      if (typeFilter !== "ทั้งหมด" && r.recordType !== typeFilter) return false;
       if (onlyWithFiles && r.attachments.length === 0) return false;
 
       if (dateFilter !== "ทั้งหมด") {
@@ -144,11 +200,11 @@ export default function OPDPage() {
         r.chiefComplaint.toLowerCase().includes(q)
       );
     });
-  }, [opdRecords, searchQuery, dateFilter, onlyWithFiles]);
+  }, [opdRecords, searchQuery, dateFilter, typeFilter, onlyWithFiles]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, dateFilter, onlyWithFiles, itemsPerPage]);
+  }, [searchQuery, dateFilter, typeFilter, onlyWithFiles, itemsPerPage]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / itemsPerPage));
   const paginated = filtered.slice(
@@ -192,6 +248,22 @@ export default function OPDPage() {
                   }`}
                 >
                   {period}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+              {(["ทั้งหมด", "OPD", "GS"] as const).map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setTypeFilter(t)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    typeFilter === t
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-900"
+                  }`}
+                >
+                  {t === "GS" ? "ฉีด GS" : t}
                 </button>
               ))}
             </div>
@@ -309,7 +381,14 @@ export default function OPDPage() {
                         </td>
 
                         <td className="py-3.5 px-4 max-w-md">
-                          <p className="font-semibold text-slate-800 truncate">{rec.diagnosis}</p>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {rec.recordType === "GS" && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 shrink-0">
+                                <Syringe size={10} /> GS
+                              </span>
+                            )}
+                            <p className="font-semibold text-slate-800 truncate">{rec.diagnosis}</p>
+                          </div>
                           {rec.chiefComplaint !== "-" && (
                             <p className="text-xs text-slate-500 truncate mt-0.5">
                               อาการ: {rec.chiefComplaint}
@@ -398,6 +477,11 @@ export default function OPDPage() {
                     </div>
                   </div>
                   <p className="text-xs text-slate-700 pt-2 border-t border-slate-100 line-clamp-2">
+                    {rec.recordType === "GS" && (
+                      <span className="inline-flex items-center gap-1 mr-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                        GS
+                      </span>
+                    )}
                     <span className="font-semibold text-slate-900">วินิจฉัย:</span> {rec.diagnosis}
                   </p>
                   {rec.attachments.length > 0 && (
@@ -496,13 +580,21 @@ export default function OPDPage() {
                   </p>
                 </div>
                 <div>
-                  <p className="text-slate-400">General</p>
+                  <p className="text-slate-400">
+                    {selectedRecord.recordType === "GS" ? "ตำแหน่งฉีด" : "General"}
+                  </p>
                   <p className="font-bold text-slate-900 mt-0.5">{selectedRecord.general || "-"}</p>
                 </div>
                 <div>
-                  <p className="text-slate-400">Temp</p>
+                  <p className="text-slate-400">
+                    {selectedRecord.recordType === "GS" ? "ปริมาณยา" : "Temp"}
+                  </p>
                   <p className="font-bold text-slate-900 mt-0.5">
-                    {selectedRecord.temperature || "-"}
+                    {selectedRecord.recordType === "GS"
+                      ? selectedRecord.doseMl
+                        ? `${selectedRecord.doseMl} ml`
+                        : "-"
+                      : selectedRecord.temperature || "-"}
                   </p>
                 </div>
               </div>

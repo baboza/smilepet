@@ -3,7 +3,7 @@
 import React, { use, useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { doc, getDoc, collection, query, where, getDocs, deleteDoc } from "firebase/firestore";
+import { doc, getDoc, collection, query, where, getDocs, deleteDoc, addDoc, updateDoc } from "firebase/firestore";
 import {
   ArrowLeft,
   Edit,
@@ -29,6 +29,7 @@ import {
 import { db } from "@/lib/firebase/config";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QUERY_KEYS } from "@/lib/queries";
+import { syncPetGsAutoCourse } from "@/lib/gsAutoSync";
 
 const calculateAge = (birthDateStr: string) => {
   if (!birthDateStr || birthDateStr === "-") return "-";
@@ -76,7 +77,7 @@ const fetchOwnerProfile = async (id: string) => {
       const data = docSnap.data();
       const history: any[] = [];
 
-      const [opdSnap, aptSnap, groomSnap, hotelSnap, receiptSnap, vacSnap, parasiteSnap, labSnap] =
+      const [opdSnap, aptSnap, groomSnap, hotelSnap, receiptSnap, vacSnap, parasiteSnap, labSnap, gsSnap] =
         await Promise.all([
           getDocs(query(collection(db, "opd_records"), where("petId", "==", petId))),
           getDocs(query(collection(db, "appointments"), where("petId", "==", petId))),
@@ -86,6 +87,7 @@ const fetchOwnerProfile = async (id: string) => {
           getDocs(query(collection(db, "vaccinations"), where("petId", "==", petId))),
           getDocs(query(collection(db, "parasite_preventions"), where("petId", "==", petId))),
           getDocs(query(collection(db, "lab_records"), where("petId", "==", petId))),
+          getDocs(query(collection(db, "gs_records"), where("petId", "==", petId))),
         ]);
 
       opdSnap.docs.forEach((d) => {
@@ -209,6 +211,20 @@ const fetchOwnerProfile = async (id: string) => {
         });
       });
 
+      const rawGsDocs = gsSnap.docs.map((d) => ({ id: d.id, data: d.data() }));
+      const syncedGsDocs = await syncPetGsAutoCourse(petId, data, rawGsDocs);
+
+      syncedGsDocs.forEach((entry) => {
+        const gs = entry.data;
+        history.push({
+          id: entry.id,
+          category: "GS",
+          date: gs.date || "-",
+          title: `ฉีดยา GS เข็มที่ ${gs.dayNumber || 1} / ${data.gsAutoCourse?.totalDays || 84}`,
+          details: gs,
+        });
+      });
+
       history.sort((a, b) => {
         const timeA = a.details?.createdAt
           ? new Date(a.details.createdAt).getTime()
@@ -242,6 +258,7 @@ const fetchOwnerProfile = async (id: string) => {
         weight: latestWeight,
         weightDate: latestWeightDate,
         photoUrl: data.imageUrl || data.photoUrl || "",
+        gsAutoCourse: data.gsAutoCourse || null,
         history,
       };
     })
@@ -256,6 +273,12 @@ const fetchOwnerProfile = async (id: string) => {
     photoUrl: ownerData.photoUrl || "",
     pets,
   };
+};
+
+const getTodayLocalDate = () => {
+  const now = new Date();
+  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+  return now.toISOString().split("T")[0];
 };
 
 const toStringArray = (val: unknown): string[] => {
@@ -274,6 +297,7 @@ const CATEGORY_COLORS: Record<string, { dot: string; badge: string; card: string
   อาบน้ำตัดขน: { dot: "bg-purple-500", badge: "bg-purple-100 text-purple-700", card: "bg-purple-50/40 border-purple-100" },
   ผลแล็บ: { dot: "bg-indigo-500", badge: "bg-indigo-100 text-indigo-700", card: "bg-indigo-50/40 border-indigo-100" },
   ฝากเลี้ยง: { dot: "bg-orange-500", badge: "bg-orange-100 text-orange-700", card: "bg-orange-50/40 border-orange-100" },
+  GS: { dot: "bg-violet-500", badge: "bg-violet-100 text-violet-700", card: "bg-violet-50/40 border-violet-100" },
 };
 
 export default function OwnerProfilePage({ params }: { params: Promise<{ id: string }> }) {
@@ -298,6 +322,18 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
   const [categoryFilter, setCategoryFilter] = useState("ทั้งหมด");
   const [selectedReceipt, setSelectedReceipt] = useState<any>(null);
   const [previewImage, setPreviewImage] = useState<{ url: string; name: string } | null>(null);
+
+  // GS Daily Injection Modal State
+  const [gsModalOpen, setGsModalOpen] = useState(false);
+  const [gsDate, setGsDate] = useState(getTodayLocalDate());
+  const [gsDayNumber, setGsDayNumber] = useState("1");
+  const [gsWeight, setGsWeight] = useState("");
+  const [gsDoseMl, setGsDoseMl] = useState("");
+  const [gsSite, setGsSite] = useState("สะบักซ้าย");
+  const [gsNotes, setGsNotes] = useState("");
+  const [gsAutoDaily, setGsAutoDaily] = useState(true);
+  const [gsTotalDays, setGsTotalDays] = useState("84");
+  const [isSavingGs, setIsSavingGs] = useState(false);
 
   useEffect(() => {
     if (profile?.pets?.length && !selectedPetId) {
@@ -324,6 +360,111 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
     if (!profile?.pets?.length) return null;
     return profile.pets.find((p) => p.id === selectedPetId) || profile.pets[0];
   }, [profile, selectedPetId]);
+
+  const activePetGsCount = useMemo(() => {
+    if (!activePet) return 0;
+    return activePet.history.filter((h: any) => h.category === "GS").length;
+  }, [activePet]);
+
+  const openGsModal = () => {
+    if (!activePet) return;
+    const gsHistory = activePet.history.filter((h: any) => h.category === "GS");
+    const lastGs = gsHistory[0]?.details;
+    const nextDay = gsHistory.length + 1;
+    // Suggest rotating injection site automatically
+    const sites = ["สะบักซ้าย", "สะบักขวา", "สีข้างซ้าย", "สีข้างขวา"];
+    const lastIdx = lastGs?.site ? sites.indexOf(lastGs.site) : -1;
+    const nextSite = sites[(lastIdx + 1) % sites.length];
+
+    setGsDate(getTodayLocalDate());
+    setGsDayNumber(String(nextDay));
+    setGsWeight(lastGs?.weight || (activePet.weight !== "-" ? String(activePet.weight) : ""));
+    setGsDoseMl(lastGs?.doseMl || "");
+    setGsSite(nextSite);
+    setGsNotes("");
+    setGsAutoDaily(activePet.gsAutoCourse?.active ?? true);
+    setGsTotalDays(String(activePet.gsAutoCourse?.totalDays || 84));
+    setGsModalOpen(true);
+  };
+
+  const handleGsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePet) return;
+    setIsSavingGs(true);
+    try {
+      const startDateStr = gsDate || getTodayLocalDate();
+      const existingSameDayGs = (activePet.history || []).find(
+        (h: any) => h.category === "GS" && h.date === startDateStr && h.id
+      );
+
+      if (existingSameDayGs) {
+        await updateDoc(doc(db, "gs_records", existingSameDayGs.id), {
+          dayNumber: Number(gsDayNumber) || existingSameDayGs.dayNumber || 1,
+          weight: gsWeight.trim(),
+          doseMl: gsDoseMl.trim(),
+          site: gsSite,
+          notes: gsNotes.trim(),
+          updatedAt: new Date().toISOString(),
+        });
+      } else {
+        await addDoc(collection(db, "gs_records"), {
+          petId: activePet.id,
+          date: startDateStr,
+          dayNumber: Number(gsDayNumber) || 1,
+          weight: gsWeight.trim(),
+          doseMl: gsDoseMl.trim(),
+          site: gsSite,
+          notes: gsNotes.trim(),
+          createdAt: new Date().toISOString(),
+        });
+      }
+
+      if (gsAutoDaily) {
+        await updateDoc(doc(db, "pets", activePet.id), {
+          gsAutoCourse: {
+            active: true,
+            startDate: activePet.gsAutoCourse?.startDate || startDateStr,
+            totalDays: Number(gsTotalDays) || 84,
+            defaultDoseMl: gsDoseMl.trim(),
+            defaultWeight: gsWeight.trim(),
+          },
+        });
+      }
+
+      setGsModalOpen(false);
+      await refetch();
+    } catch (error) {
+      console.error("Error saving GS record:", error);
+      alert("เกิดข้อผิดพลาดในการบันทึกการฉีด GS");
+    } finally {
+      setIsSavingGs(false);
+    }
+  };
+
+  const handleStopGsAutoCourse = async () => {
+    if (!activePet) return;
+    if (!window.confirm("ต้องการหยุดการบันทึกฉีดยา GS อัตโนมัติรายวันใช่หรือไม่?")) return;
+    try {
+      await updateDoc(doc(db, "pets", activePet.id), {
+        "gsAutoCourse.active": false,
+      });
+      await refetch();
+    } catch (error) {
+      console.error("Error stopping GS auto course:", error);
+      alert("เกิดข้อผิดพลาด");
+    }
+  };
+
+  const handleDeleteGs = async (gsId: string) => {
+    if (!window.confirm("ต้องการลบรายการฉีดยา GS นี้ใช่หรือไม่?")) return;
+    try {
+      await deleteDoc(doc(db, "gs_records", gsId));
+      await refetch();
+    } catch (error) {
+      console.error("Error deleting GS record:", error);
+      alert("เกิดข้อผิดพลาดในการลบ");
+    }
+  };
 
   const filteredHistory = useMemo(() => {
     if (!activePet) return [];
@@ -655,6 +796,21 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
                         <span className="px-2.5 py-1 rounded-lg bg-mint-50 text-mint-700 font-semibold">
                           น้ำหนัก: {activePet.weight !== "-" ? `${activePet.weight} kg` : "-"}
                         </span>
+                        {activePetGsCount > 0 && (
+                          <span className="px-2.5 py-1 rounded-lg bg-violet-100 text-violet-800 font-bold tabular-nums">
+                            ฉีด GS: {activePetGsCount} / {activePet.gsAutoCourse?.totalDays || 84} เข็ม
+                          </span>
+                        )}
+                        {activePet.gsAutoCourse?.active && (
+                          <button
+                            type="button"
+                            onClick={handleStopGsAutoCourse}
+                            title="คลิกเพื่อหยุดบันทึกอัตโนมัติรายวัน"
+                            className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold hover:bg-red-50 hover:text-red-700 hover:border-red-200 transition-colors"
+                          >
+                            ● บันทึก GS อัตโนมัติทุกวัน (หยุด)
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -676,7 +832,7 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
                 </div>
 
                 {/* Quick Actions for Selected Pet */}
-                <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 pt-3 border-t border-slate-100">
+                <div className="grid grid-cols-3 sm:grid-cols-9 gap-2 pt-3 border-t border-slate-100">
                   <Link
                     href={`/opd/new?petId=${activePet.id}`}
                     className="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-blue-50/60 hover:bg-blue-100/70 text-blue-700 transition-colors"
@@ -684,6 +840,14 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
                     <Stethoscope size={17} />
                     <span className="text-[11px] font-bold">OPD</span>
                   </Link>
+                  <button
+                    type="button"
+                    onClick={openGsModal}
+                    className="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-violet-50/80 hover:bg-violet-100 text-violet-700 transition-colors"
+                  >
+                    <Syringe size={17} />
+                    <span className="text-[11px] font-bold">ฉีด GS</span>
+                  </button>
                   <Link
                     href={`/pos?petId=${activePet.id}`}
                     className="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-mint-50/70 hover:bg-mint-100/80 text-mint-700 transition-colors"
@@ -784,6 +948,7 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1 hide-scrollbar">
                   {[
                     "ทั้งหมด",
+                    "GS",
                     "OPD",
                     "วัคซีน",
                     "กำจัดปรสิต",
@@ -1000,6 +1165,42 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
                                 <ImageIcon size={13} /> เปิดดูไฟล์ผลแล็บ
                               </a>
                             )}
+
+                            {record.category === "GS" && (
+                              <div className="space-y-1 text-slate-700">
+                                <div className="flex flex-wrap gap-2">
+                                  {record.details.doseMl && (
+                                    <span className="px-2 py-0.5 rounded bg-white border border-violet-200 font-bold text-violet-800">
+                                      ปริมาณ: {record.details.doseMl} ml
+                                    </span>
+                                  )}
+                                  {record.details.weight && (
+                                    <span className="px-2 py-0.5 rounded bg-white border border-violet-200 font-semibold">
+                                      น้ำหนัก: {record.details.weight} kg
+                                    </span>
+                                  )}
+                                  {record.details.site && (
+                                    <span className="px-2 py-0.5 rounded bg-white border border-violet-200 font-semibold">
+                                      ตำแหน่ง: {record.details.site}
+                                    </span>
+                                  )}
+                                </div>
+                                {record.details.notes && (
+                                  <p className="pt-1">
+                                    <strong>หมายเหตุ:</strong> {record.details.notes}
+                                  </p>
+                                )}
+                                <div className="pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteGs(record.id)}
+                                    className="text-[11px] font-semibold text-red-500 hover:text-red-700"
+                                  >
+                                    ลบรายการนี้
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </div>
                         </div>
                       );
@@ -1015,6 +1216,174 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
           </div>
         </div>
       </div>
+
+      {/* GS Daily Injection Modal */}
+      {gsModalOpen && activePet && (
+        <div
+          onClick={() => setGsModalOpen(false)}
+          className="fixed inset-0 bg-slate-900/45 backdrop-blur-[2px] z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl w-full max-w-md p-5 space-y-4 shadow-xl border border-slate-200"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  บันทึกฉีดยา GS รายวัน — {activePet.name}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  บันทึกเข็มที่ฉีด น้ำหนัก ปริมาณยา และตำแหน่งฉีด (ไม่ต้อง Admit)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGsModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleGsSubmit} className="space-y-3">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    วันที่ฉีด
+                  </label>
+                  <input
+                    type="date"
+                    value={gsDate}
+                    onChange={(e) => setGsDate(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    เข็มที่ (จาก 84 วัน)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={gsDayNumber}
+                    onChange={(e) => setGsDayNumber(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 text-sm font-bold border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-500 tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    ปริมาณยา (ml)
+                  </label>
+                  <input
+                    type="text"
+                    value={gsDoseMl}
+                    onChange={(e) => setGsDoseMl(e.target.value)}
+                    placeholder="เช่น 1.2"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-500 tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    น้ำหนักวันนี้ (kg)
+                  </label>
+                  <input
+                    type="text"
+                    value={gsWeight}
+                    onChange={(e) => setGsWeight(e.target.value)}
+                    placeholder="เช่น 3.4"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-500 tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  ตำแหน่งที่ฉีด (สลับตำแหน่งลดอาการเจ็บ)
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {["สะบักซ้าย", "สะบักขวา", "สีข้างซ้าย", "สีข้างขวา"].map((site) => (
+                    <button
+                      type="button"
+                      key={site}
+                      onClick={() => setGsSite(site)}
+                      className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-colors ${
+                        gsSite === site
+                          ? "bg-violet-600 text-white border-violet-600"
+                          : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      {site}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  หมายเหตุ / อาการวันนี้
+                </label>
+                <textarea
+                  rows={2}
+                  value={gsNotes}
+                  onChange={(e) => setGsNotes(e.target.value)}
+                  placeholder="เช่น กินเก่ง ร่าเริง ไม่ซึม..."
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-500"
+                />
+              </div>
+
+              <div className="p-3 rounded-xl bg-violet-50/70 border border-violet-200/80 space-y-2">
+                <label className="flex items-center gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={gsAutoDaily}
+                    onChange={(e) => setGsAutoDaily(e.target.checked)}
+                    className="w-4 h-4 accent-violet-600 rounded"
+                  />
+                  <span className="text-xs font-bold text-violet-900">
+                    ให้ระบบบันทึกฉีดยาให้อัตโนมัติทุกวันจนครบคอร์ส
+                  </span>
+                </label>
+                {gsAutoDaily && (
+                  <div className="flex items-center gap-2 pl-6">
+                    <span className="text-[11px] text-violet-700">จำนวนวันทั้งหมดของคอร์ส:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={180}
+                      value={gsTotalDays}
+                      onChange={(e) => setGsTotalDays(e.target.value)}
+                      className="w-20 px-2 py-1 text-xs font-bold border border-violet-200 rounded-lg bg-white text-center tabular-nums"
+                    />
+                    <span className="text-[11px] text-violet-700">วัน (ตั้งแต่ {gsDate})</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setGsModalOpen(false)}
+                  className="flex-1 py-2.5 text-sm font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingGs}
+                  className="flex-1 py-2.5 text-sm font-semibold text-white bg-violet-600 hover:bg-violet-700 rounded-xl shadow-sm disabled:opacity-60"
+                >
+                  {isSavingGs ? "กำลังบันทึก..." : "บันทึกฉีด GS"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Pet Photo Lightbox Modal */}
       {previewImage && (

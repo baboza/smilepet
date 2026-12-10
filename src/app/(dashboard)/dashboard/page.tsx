@@ -93,6 +93,7 @@ const fetchDashboardOperational = async () => {
   const sevenDaysAgo = new Date();
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
   sevenDaysAgo.setHours(0, 0, 0, 0);
+  const sevenDaysAgoStr = format(sevenDaysAgo, "yyyy-MM-dd");
 
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
@@ -126,6 +127,7 @@ const fetchDashboardOperational = async () => {
     groomDocs,
     vacDueSnap,
     paraDueSnap,
+    gsDocs,
   ] = await Promise.all([
     getCountFromServer(query(collection(db, "opd_records"), where("createdAt", ">=", todayStart))),
     getCountFromServer(query(collection(db, "appointments"), where("date", "==", todayStr))),
@@ -156,6 +158,7 @@ const fetchDashboardOperational = async () => {
         where("nextAppointmentDate", "<=", dueEndStr)
       )
     ),
+    getDocs(query(collection(db, "gs_records"), where("date", ">=", sevenDaysAgoStr))),
   ]);
 
   const extractDayMonth = (data: any, dateField = "date") => {
@@ -186,6 +189,10 @@ const fetchDashboardOperational = async () => {
     const key = extractDayMonth(doc.data());
     if (key && casesByDay[key]) casesByDay[key].opd++;
   });
+  gsDocs.forEach((doc) => {
+    const key = extractDayMonth(doc.data());
+    if (key && casesByDay[key]) casesByDay[key].opd++;
+  });
   vacDocs.forEach((doc) => {
     const key = extractDayMonth(doc.data());
     if (key && casesByDay[key]) casesByDay[key].vaccine++;
@@ -207,9 +214,14 @@ const fetchDashboardOperational = async () => {
     Grooming: c.grooming,
   }));
 
+  const rawGsToday = gsDocs.docs
+    .map((d) => ({ id: d.id, ...(d.data() as any) }))
+    .filter((g) => g.date === todayStr)
+    .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+
   return {
     counts: {
-      patientsToday: opdCountSnap.data().count,
+      patientsToday: opdCountSnap.data().count + rawGsToday.length,
       appointmentsToday: aptCountSnap.data().count,
       boarding: boardingCountSnap.data().count,
       grooming: groomingCountSnap.data().count,
@@ -225,6 +237,7 @@ const fetchDashboardOperational = async () => {
       .map((d) => ({ id: d.id, ...(d.data() as any) }))
       .filter((o) => (o.createdAt || "") >= todayStart)
       .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "")),
+    rawGsToday,
     rawDueReminders: [
       ...vacDueSnap.docs.map((d) => ({
         id: `vac-${d.id}`,
@@ -431,6 +444,7 @@ export default function DashboardPage() {
 
     const unsubscribers = [
       listenCollection("opd_records", scheduleOpsRefresh),
+      listenCollection("gs_records", scheduleOpsRefresh),
       listenCollection("appointments", scheduleOpsRefresh),
       listenCollection("hotel_bookings", scheduleOpsRefresh),
       listenCollection("grooming_queues", scheduleOpsRefresh),
@@ -620,6 +634,30 @@ export default function DashboardPage() {
       };
     });
 
+    const gsToday = (ops.rawGsToday || []).map((g: any) => {
+      const pet = directory.petsMap.get(g.petId);
+      const owner = pet ? directory.ownersMap.get(pet.ownerId) : undefined;
+      const summaryParts = [
+        `เข็มที่ ${g.dayNumber || "-"}`,
+        g.site || null,
+        g.doseMl ? `${g.doseMl} ml` : null,
+      ].filter(Boolean);
+      return {
+        id: `gs-${g.id}`,
+        isGs: true,
+        petName: pet?.name || "ไม่ทราบชื่อ",
+        petSpecies: pet?.species || "แมว",
+        petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
+        ownerName: owner?.name || "ไม่ทราบ",
+        ownerId: owner?.id || null,
+        title: "ฉีด GS-441524",
+        summary: summaryParts.join(" • "),
+        time: g.autoDaily ? "อัตโนมัติ" : "ฉีด GS",
+      };
+    });
+
+    const combinedOpdsToday = [...opdsToday, ...gsToday];
+
     const reminders = (ops.rawDueReminders || [])
       .filter((r: any) => {
         const pet = directory.petsMap.get(r.petId);
@@ -652,7 +690,7 @@ export default function DashboardPage() {
       admits,
       boardings,
       groomings,
-      opdsToday,
+      opdsToday: combinedOpdsToday,
       reminders,
       alerts: { dueCheckoutToday, overdueReminders },
     };
@@ -1032,7 +1070,7 @@ export default function DashboardPage() {
                 ))}
               </div>
             ) : agenda.opdsToday.length > 0 ? (
-              <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto pr-1">
+              <div className="divide-y divide-slate-100">
                 {agenda.opdsToday.map((o: any) => (
                   <Link
                     key={o.id}
@@ -1047,13 +1085,26 @@ export default function DashboardPage() {
                         bgClass="bg-blue-50"
                       />
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-900 truncate">{o.petName}</p>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 truncate">{o.petName}</p>
+                          {o.isGs && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 rounded shrink-0">
+                              GS
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-slate-500 truncate">
                           {o.ownerName} • {o.title} ({o.summary})
                         </p>
                       </div>
                     </div>
-                    <span className="shrink-0 text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg tabular-nums">
+                    <span
+                      className={`shrink-0 text-xs font-semibold px-2.5 py-1 rounded-lg tabular-nums ${
+                        o.isGs
+                          ? "text-purple-700 bg-purple-50"
+                          : "text-blue-700 bg-blue-50"
+                      }`}
+                    >
                       {o.time}
                     </span>
                   </Link>
