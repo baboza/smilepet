@@ -33,7 +33,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           // Fetch additional user role from Firestore
           const userDoc = await getDoc(doc(db, "users", firebaseUser.uid));
           
-          let role = "staff";
+          let role = !firebaseUser.email && firebaseUser.phoneNumber ? "customer" : "staff";
           let clinicId = "demo-clinic";
 
           if (userDoc.exists()) {
@@ -52,9 +52,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             const { setDoc } = await import("firebase/firestore");
             if (!userDoc.exists()) {
               await setDoc(doc(db, "users", firebaseUser.uid), {
-                email: firebaseUser.email,
-                name: firebaseUser.displayName || "",
-                displayName: firebaseUser.displayName || "",
+                email: firebaseUser.email || "",
+                phoneNumber: firebaseUser.phoneNumber || "",
+                name: firebaseUser.displayName || firebaseUser.phoneNumber || "",
+                displayName: firebaseUser.displayName || firebaseUser.phoneNumber || "",
                 photoURL: firebaseUser.photoURL || "",
                 role,
                 clinicId,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -26,8 +26,8 @@ import {
   Receipt,
   ShoppingCart,
 } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
-import { collection, query, where, getDocs, getCountFromServer } from "firebase/firestore";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { collection, query, where, getDocs, getCountFromServer, onSnapshot } from "firebase/firestore";
 import { startOfDay, format } from "date-fns";
 import {
   AreaChart,
@@ -254,6 +254,7 @@ const fetchTodayLoyverseRevenue = async () => {
 export default function DashboardPage() {
   const { user } = useAuth();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { openSearch } = useSearchStore();
 
   const { data: clinic } = useQuery({
@@ -272,12 +273,69 @@ export default function DashboardPage() {
     queryFn: fetchDashboardOperational,
   });
 
-  // Independent non-blocking Loyverse revenue query
+  // Independent non-blocking Loyverse revenue query (auto-refresh every 30s)
   const { data: todayRevenue, isLoading: revLoading } = useQuery({
     queryKey: ["dashboard-loyverse-today"],
     queryFn: fetchTodayLoyverseRevenue,
-    staleTime: 2 * 60 * 1000,
+    staleTime: 30 * 1000,
+    refetchInterval: 30 * 1000,
+    refetchIntervalInBackground: false,
   });
+
+  // Real-time Firestore listeners: auto-refresh dashboard when any clinic data changes
+  useEffect(() => {
+    let opsTimer: ReturnType<typeof setTimeout> | null = null;
+    let dirTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleOpsRefresh = () => {
+      if (opsTimer) clearTimeout(opsTimer);
+      opsTimer = setTimeout(() => {
+        queryClient.invalidateQueries({ queryKey: ["dashboard-operational"] });
+      }, 250);
+    };
+
+    const scheduleDirRefresh = () => {
+      if (dirTimer) clearTimeout(dirTimer);
+      dirTimer = setTimeout(() => {
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.coreDirectory });
+      }, 250);
+    };
+
+    const listenCollection = (colName: string, onChange: () => void) => {
+      let isInitial = true;
+      return onSnapshot(
+        collection(db, colName),
+        () => {
+          if (isInitial) {
+            isInitial = false;
+            return;
+          }
+          onChange();
+        },
+        (err) => {
+          console.warn(`Realtime listener (${colName}) error:`, err);
+        }
+      );
+    };
+
+    const unsubscribers = [
+      listenCollection("opd_records", scheduleOpsRefresh),
+      listenCollection("appointments", scheduleOpsRefresh),
+      listenCollection("hotel_bookings", scheduleOpsRefresh),
+      listenCollection("grooming_queues", scheduleOpsRefresh),
+      listenCollection("admit_records", scheduleOpsRefresh),
+      listenCollection("vaccinations", scheduleOpsRefresh),
+      listenCollection("parasite_preventions", scheduleOpsRefresh),
+      listenCollection("owners", scheduleDirRefresh),
+      listenCollection("pets", scheduleDirRefresh),
+    ];
+
+    return () => {
+      if (opsTimer) clearTimeout(opsTimer);
+      if (dirTimer) clearTimeout(dirTimer);
+      unsubscribers.forEach((unsub) => unsub());
+    };
+  }, [queryClient]);
 
   // Compute pet demographics from shared cached directory (zero extra Firestore reads)
   const petStats = useMemo(() => {
@@ -480,7 +538,7 @@ export default function DashboardPage() {
     <div className="min-h-screen bg-slate-50">
       <PageHeader
         title={`ภาพรวมคลินิก${clinic?.clinicName ? ` — ${clinic.clinicName}` : ""}`}
-        subtitle={`${formattedDate} • ยินดีต้อนรับ ${user?.displayName || user?.email || ""}`}
+        subtitle={`${formattedDate} • ● เรียลไทม์ • ยินดีต้อนรับ ${user?.displayName || user?.email || ""}`}
         actions={
           <>
             <button

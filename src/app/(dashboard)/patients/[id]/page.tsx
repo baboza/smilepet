@@ -23,6 +23,7 @@ import {
   Plus,
   X,
   User,
+  Search,
 } from "lucide-react";
 
 import { db } from "@/lib/firebase/config";
@@ -256,6 +257,13 @@ const fetchOwnerProfile = async (id: string) => {
   };
 };
 
+const toStringArray = (val: unknown): string[] => {
+  if (!val) return [];
+  if (Array.isArray(val)) return val.map(String).filter(Boolean);
+  if (typeof val === "string") return val.trim() ? [val.trim()] : [];
+  return [];
+};
+
 const CATEGORY_COLORS: Record<string, { dot: string; badge: string; card: string }> = {
   OPD: { dot: "bg-blue-500", badge: "bg-blue-100 text-blue-700", card: "bg-blue-50/40 border-blue-100" },
   วัคซีน: { dot: "bg-amber-500", badge: "bg-amber-100 text-amber-700", card: "bg-amber-50/40 border-amber-100" },
@@ -268,7 +276,14 @@ const CATEGORY_COLORS: Record<string, { dot: string; badge: string; card: string
 };
 
 export default function OwnerProfilePage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+  const unwrappedParams = use(params);
+  const id = useMemo(() => {
+    try {
+      return decodeURIComponent(unwrappedParams.id);
+    } catch {
+      return unwrappedParams.id;
+    }
+  }, [unwrappedParams.id]);
   const queryClient = useQueryClient();
 
   const { data: profile, isLoading, refetch } = useQuery({
@@ -277,14 +292,32 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
   });
 
   const [selectedPetId, setSelectedPetId] = useState<string | null>(null);
+  const [petSearch, setPetSearch] = useState("");
+  const [petStatusFilter, setPetStatusFilter] = useState<"ทั้งหมด" | "ยังมีชีวิต" | "เสียชีวิตแล้ว">("ทั้งหมด");
   const [categoryFilter, setCategoryFilter] = useState("ทั้งหมด");
   const [selectedReceipt, setSelectedReceipt] = useState<any>(null);
+  const [previewImage, setPreviewImage] = useState<{ url: string; name: string } | null>(null);
 
   useEffect(() => {
     if (profile?.pets?.length && !selectedPetId) {
       setSelectedPetId(profile.pets[0].id);
     }
   }, [profile, selectedPetId]);
+
+  const filteredPets = useMemo(() => {
+    const pets = profile?.pets || [];
+    const q = petSearch.trim().toLowerCase();
+    return pets.filter((p) => {
+      if (petStatusFilter === "ยังมีชีวิต" && p.status === "เสียชีวิตแล้ว") return false;
+      if (petStatusFilter === "เสียชีวิตแล้ว" && p.status !== "เสียชีวิตแล้ว") return false;
+      if (!q) return true;
+      return (
+        (p.name || "").toLowerCase().includes(q) ||
+        (p.species || "").toLowerCase().includes(q) ||
+        (p.breed || "").toLowerCase().includes(q)
+      );
+    });
+  }, [profile, petSearch, petStatusFilter]);
 
   const activePet = useMemo(() => {
     if (!profile?.pets?.length) return null;
@@ -414,178 +447,310 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
               </div>
             </section>
 
-            {/* Pets List */}
-            <section className="space-y-3">
-              <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider px-1">
-                สัตว์เลี้ยงในดูแล ({profile.pets.length} ตัว)
-              </h3>
+            {/* Compact Searchable Pets Selector */}
+            <section className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+              <div className="p-4 border-b border-slate-100 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    สัตว์เลี้ยงในดูแล ({profile.pets.length} ตัว)
+                  </h3>
+                  {profile.pets.length > 3 && (
+                    <span className="text-[11px] text-slate-400">
+                      แสดง {filteredPets.length} ตัว
+                    </span>
+                  )}
+                </div>
 
-              {profile.pets.length > 0 ? (
-                profile.pets.map((pet) => {
-                  const isSelected = activePet?.id === pet.id;
-                  return (
-                    <div
-                      key={pet.id}
-                      onClick={() => {
-                        setSelectedPetId(pet.id);
-                        setCategoryFilter("ทั้งหมด");
-                      }}
-                      className={`bg-white p-4 rounded-2xl border transition-all cursor-pointer ${
-                        isSelected
-                          ? "border-mint-500 ring-2 ring-mint-500/20 shadow-sm"
-                          : "border-slate-200/80 hover:border-slate-300"
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        {pet.photoUrl ? (
-                          <img
-                            src={pet.photoUrl}
-                            alt={pet.name}
-                            className="w-14 h-14 rounded-xl object-cover border border-slate-200 shrink-0"
-                          />
-                        ) : (
-                          <div className="w-14 h-14 rounded-xl bg-slate-100 flex items-center justify-center text-2xl shrink-0">
-                            {pet.species === "แมว" ? "🐱" : "🐶"}
-                          </div>
-                        )}
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <h4 className="text-sm font-bold text-slate-900 truncate">
-                                  {pet.name}
-                                </h4>
-                                {pet.status === "เสียชีวิตแล้ว" && (
-                                  <span className="shrink-0 px-2 py-0.5 text-[10px] font-bold bg-slate-200 text-slate-700 rounded-full">
-                                    เสียชีวิตแล้ว
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-xs text-slate-500 truncate">
-                                {pet.species} • {pet.breed}
-                              </p>
-                            </div>
-                            <div
-                              className="flex items-center gap-1 shrink-0"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <Link
-                                href={`/patients/pet/${pet.id}/edit`}
-                                title="แก้ไขข้อมูลสัตว์เลี้ยง"
-                                className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                              >
-                                <Edit size={14} />
-                              </Link>
-                              <button
-                                onClick={() => handleDeletePet(pet.id, pet.name)}
-                                title="ลบสัตว์เลี้ยง"
-                                className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-                          </div>
+                {profile.pets.length > 3 && (
+                  <>
+                    <div className="relative">
+                      <Search
+                        size={14}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                      />
+                      <input
+                        type="text"
+                        value={petSearch}
+                        onChange={(e) => setPetSearch(e.target.value)}
+                        placeholder="ค้นหาชื่อสัตว์, ชนิด, พันธุ์..."
+                        className="w-full pl-8 pr-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mint-500"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                      {(["ทั้งหมด", "ยังมีชีวิต", "เสียชีวิตแล้ว"] as const).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setPetStatusFilter(st)}
+                          className={`flex-1 py-1 rounded-lg text-[11px] font-semibold transition-all ${
+                            petStatusFilter === st
+                              ? "bg-white text-slate-900 shadow-xs"
+                              : "text-slate-500 hover:text-slate-800"
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
 
-                          <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] text-slate-600 mt-2">
-                            <span>เพศ: {pet.sex}</span>
-                            <span>อายุ: {calculateAge(pet.birthDate)}</span>
-                            <span>ทำหมัน: {pet.sterilization}</span>
-                            <span className="font-semibold text-mint-700">
-                              นน: {pet.weight !== "-" ? `${pet.weight} kg` : "-"}
-                            </span>
+              {filteredPets.length > 0 ? (
+                <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+                  {filteredPets.map((pet) => {
+                    const isSelected = activePet?.id === pet.id;
+                    const isDeceased = pet.status === "เสียชีวิตแล้ว";
+                    return (
+                      <div
+                        key={pet.id}
+                        onClick={() => {
+                          setSelectedPetId(pet.id);
+                          setCategoryFilter("ทั้งหมด");
+                        }}
+                        className={`px-4 py-3 flex items-center justify-between gap-2.5 cursor-pointer transition-colors ${
+                          isSelected
+                            ? "bg-mint-50/90 border-l-4 border-l-mint-600"
+                            : "hover:bg-slate-50"
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {pet.photoUrl ? (
+                            <img
+                              src={pet.photoUrl}
+                              alt={pet.name}
+                              className={`w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0 ${
+                                isDeceased ? "grayscale" : ""
+                              }`}
+                            />
+                          ) : (
+                            <div className="w-11 h-11 rounded-xl bg-slate-100 flex items-center justify-center text-xl shrink-0">
+                              {pet.species === "แมว" ? "🐱" : "🐶"}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <h4
+                                className={`text-sm font-bold truncate ${
+                                  isSelected ? "text-mint-800" : "text-slate-900"
+                                }`}
+                              >
+                                {pet.name}
+                              </h4>
+                              {isDeceased && (
+                                <span className="shrink-0 px-1.5 py-0.5 text-[10px] font-bold bg-slate-200 text-slate-600 rounded">
+                                  เสียชีวิตแล้ว
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {pet.species} • {pet.breed} • {calculateAge(pet.birthDate)}
+                            </p>
                           </div>
                         </div>
-                      </div>
 
-                      {/* Quick Actions for this pet */}
-                      <div
-                        className="grid grid-cols-4 gap-1.5 mt-3.5 pt-3 border-t border-slate-100"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Link
-                          href={`/opd/new?petId=${pet.id}`}
-                          className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-blue-50 text-blue-600 transition-colors"
+                        <div
+                          className="flex items-center gap-1 shrink-0"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          <Stethoscope size={16} />
-                          <span className="text-[10px] font-bold">OPD</span>
-                        </Link>
-                        <Link
-                          href={`/pos?petId=${pet.id}`}
-                          className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-mint-50 text-mint-700 transition-colors"
-                        >
-                          <ShoppingCart size={16} />
-                          <span className="text-[10px] font-bold">คิดเงิน</span>
-                        </Link>
-                        <Link
-                          href={`/vaccine/new?petId=${pet.id}`}
-                          className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-amber-50 text-amber-600 transition-colors"
-                        >
-                          <Syringe size={16} />
-                          <span className="text-[10px] font-bold">วัคซีน</span>
-                        </Link>
-                        <Link
-                          href={`/parasite/new?petId=${pet.id}`}
-                          className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-teal-50 text-teal-600 transition-colors"
-                        >
-                          <BugOff size={16} />
-                          <span className="text-[10px] font-bold">ปรสิต</span>
-                        </Link>
-                        <Link
-                          href={`/appointments/new?petId=${pet.id}`}
-                          className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-emerald-50 text-emerald-600 transition-colors"
-                        >
-                          <CalendarPlus size={16} />
-                          <span className="text-[10px] font-bold">นัดหมาย</span>
-                        </Link>
-                        <Link
-                          href={`/grooming/new?petId=${pet.id}`}
-                          className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-purple-50 text-purple-600 transition-colors"
-                        >
-                          <Scissors size={16} />
-                          <span className="text-[10px] font-bold">อาบน้ำ</span>
-                        </Link>
-                        <Link
-                          href={`/hotel/new?petId=${pet.id}`}
-                          className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-orange-50 text-orange-600 transition-colors"
-                        >
-                          <Home size={16} />
-                          <span className="text-[10px] font-bold">ฝากเลี้ยง</span>
-                        </Link>
-                        <Link
-                          href={`/patients/${id}/forms?petId=${pet.id}`}
-                          className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-rose-50 text-rose-600 transition-colors"
-                        >
-                          <Printer size={16} />
-                          <span className="text-[10px] font-bold">ฟอร์ม</span>
-                        </Link>
+                          <Link
+                            href={`/patients/pet/${pet.id}/edit`}
+                            title="แก้ไขข้อมูลสัตว์เลี้ยง"
+                            className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                          >
+                            <Edit size={14} />
+                          </Link>
+                          <button
+                            onClick={() => handleDeletePet(pet.id, pet.name)}
+                            title="ลบสัตว์เลี้ยง"
+                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })
+                    );
+                  })}
+                </div>
               ) : (
-                <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center text-xs text-slate-400">
-                  ยังไม่มีสัตว์เลี้ยงในทะเบียนของลูกค้าท่านนี้
+                <div className="p-8 text-center text-xs text-slate-400">
+                  {profile.pets.length === 0
+                    ? "ยังไม่มีสัตว์เลี้ยงในทะเบียนของลูกค้าท่านนี้"
+                    : "ไม่พบสัตว์เลี้ยงที่ตรงกับคำค้นหา"}
                 </div>
               )}
             </section>
           </div>
 
-          {/* RIGHT 8 COLS: Unified Medical & Service Timeline */}
-          <div className="lg:col-span-8">
+          {/* RIGHT 8 COLS: Selected Pet Spotlight + Unified Medical & Service Timeline */}
+          <div className="lg:col-span-8 space-y-5">
+            {/* Selected Pet Spotlight Card (Always at the top — zero scrolling!) */}
+            {activePet && (
+              <section className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-4 min-w-0">
+                    {activePet.photoUrl ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewImage({ url: activePet.photoUrl, name: activePet.name })
+                        }
+                        title="คลิกเพื่อดูรูปขนาดใหญ่"
+                        className="shrink-0 group relative rounded-2xl overflow-hidden border border-slate-200 focus:outline-none focus:ring-2 focus:ring-mint-500"
+                      >
+                        <img
+                          src={activePet.photoUrl}
+                          alt={activePet.name}
+                          className={`w-24 h-24 sm:w-28 sm:h-28 object-cover transition-transform group-hover:scale-105 ${
+                            activePet.status === "เสียชีวิตแล้ว" ? "grayscale" : ""
+                          }`}
+                        />
+                      </button>
+                    ) : (
+                      <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-slate-100 flex items-center justify-center text-4xl shrink-0">
+                        {activePet.species === "แมว" ? "🐱" : "🐶"}
+                      </div>
+                    )}
+
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="text-lg font-bold text-slate-900">{activePet.name}</h2>
+                        {activePet.status === "เสียชีวิตแล้ว" && (
+                          <span className="px-2.5 py-0.5 text-[11px] font-bold bg-slate-200 text-slate-700 rounded-full">
+                            เสียชีวิตแล้ว
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        {activePet.species} • พันธุ์ {activePet.breed} • สี {activePet.color}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5 pt-1 text-[11px] font-medium">
+                        <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">
+                          เพศ: {activePet.sex}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">
+                          อายุ: {calculateAge(activePet.birthDate)}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">
+                          ทำหมัน: {activePet.sterilization}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-lg bg-mint-50 text-mint-700 font-semibold">
+                          น้ำหนัก: {activePet.weight !== "-" ? `${activePet.weight} kg` : "-"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                    <Link
+                      href={`/patients/pet/${activePet.id}/edit`}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 transition-colors"
+                    >
+                      <Edit size={14} /> แก้ไข
+                    </Link>
+                    <button
+                      onClick={() => handleDeletePet(activePet.id, activePet.name)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 transition-colors"
+                    >
+                      <Trash2 size={14} /> ลบ
+                    </button>
+                  </div>
+                </div>
+
+                {/* Quick Actions for Selected Pet */}
+                <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 pt-3 border-t border-slate-100">
+                  <Link
+                    href={`/opd/new?petId=${activePet.id}`}
+                    className="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-blue-50/60 hover:bg-blue-100/70 text-blue-700 transition-colors"
+                  >
+                    <Stethoscope size={17} />
+                    <span className="text-[11px] font-bold">OPD</span>
+                  </Link>
+                  <Link
+                    href={`/pos?petId=${activePet.id}`}
+                    className="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-mint-50/70 hover:bg-mint-100/80 text-mint-700 transition-colors"
+                  >
+                    <ShoppingCart size={17} />
+                    <span className="text-[11px] font-bold">คิดเงิน</span>
+                  </Link>
+                  <Link
+                    href={`/vaccine/new?petId=${activePet.id}`}
+                    className="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-amber-50/70 hover:bg-amber-100/80 text-amber-700 transition-colors"
+                  >
+                    <Syringe size={17} />
+                    <span className="text-[11px] font-bold">วัคซีน</span>
+                  </Link>
+                  <Link
+                    href={`/parasite/new?petId=${activePet.id}`}
+                    className="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-teal-50/70 hover:bg-teal-100/80 text-teal-700 transition-colors"
+                  >
+                    <BugOff size={17} />
+                    <span className="text-[11px] font-bold">ปรสิต</span>
+                  </Link>
+                  <Link
+                    href={`/appointments/new?petId=${activePet.id}`}
+                    className="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-700 transition-colors"
+                  >
+                    <CalendarPlus size={17} />
+                    <span className="text-[11px] font-bold">นัดหมาย</span>
+                  </Link>
+                  <Link
+                    href={`/grooming/new?petId=${activePet.id}`}
+                    className="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-purple-50/70 hover:bg-purple-100/80 text-purple-700 transition-colors"
+                  >
+                    <Scissors size={17} />
+                    <span className="text-[11px] font-bold">อาบน้ำ</span>
+                  </Link>
+                  <Link
+                    href={`/hotel/new?petId=${activePet.id}`}
+                    className="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-orange-50/70 hover:bg-orange-100/80 text-orange-700 transition-colors"
+                  >
+                    <Home size={17} />
+                    <span className="text-[11px] font-bold">ฝากเลี้ยง</span>
+                  </Link>
+                  <Link
+                    href={`/patients/${id}/forms?petId=${activePet.id}`}
+                    className="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-rose-50/70 hover:bg-rose-100/80 text-rose-700 transition-colors"
+                  >
+                    <Printer size={17} />
+                    <span className="text-[11px] font-bold">ฟอร์ม</span>
+                  </Link>
+                </div>
+              </section>
+            )}
+
             <section className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
               <div className="p-5 border-b border-slate-100 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                      <FileText size={17} className="text-blue-600" />
-                      ประวัติการรักษาและบริการ
-                      {activePet && (
-                        <span className="text-mint-700">— {activePet.name}</span>
-                      )}
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      แสดง {filteredHistory.length} จาก {activePet?.history.length || 0} รายการ
-                    </p>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {activePet?.photoUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewImage({ url: activePet.photoUrl, name: activePet.name })
+                        }
+                        title="คลิกเพื่อดูรูปขนาดใหญ่"
+                        className="shrink-0 rounded-2xl overflow-hidden border border-slate-200 hover:ring-2 hover:ring-mint-500 transition-all"
+                      >
+                        <img
+                          src={activePet.photoUrl}
+                          alt={activePet.name}
+                          className="w-14 h-14 object-cover"
+                        />
+                      </button>
+                    )}
+                    <div className="min-w-0">
+                      <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 flex-wrap">
+                        <FileText size={17} className="text-blue-600 shrink-0" />
+                        ประวัติการรักษาและบริการ
+                        {activePet && (
+                          <span className="text-mint-700">— {activePet.name}</span>
+                        )}
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        แสดง {filteredHistory.length} จาก {activePet?.history.length || 0} รายการ
+                      </p>
+                    </div>
                   </div>
                   {activePet && (
                     <Link
@@ -673,24 +838,24 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
                                     <strong>น้ำหนัก:</strong> {record.details.physicalExam.weight} kg
                                   </p>
                                 )}
-                                {(record.details.chiefComplaint?.items?.length > 0 ||
+                                {(toStringArray(record.details.chiefComplaint?.items).length > 0 ||
                                   record.details.chiefComplaint?.others) && (
                                   <p>
                                     <strong>อาการ:</strong>{" "}
                                     {[
-                                      ...(record.details.chiefComplaint?.items || []),
+                                      ...toStringArray(record.details.chiefComplaint?.items),
                                       record.details.chiefComplaint?.others,
                                     ]
                                       .filter(Boolean)
                                       .join(", ")}
                                   </p>
                                 )}
-                                {(record.details.diagnosis?.length > 0 ||
+                                {(toStringArray(record.details.diagnosis).length > 0 ||
                                   record.details.diagnosisOthers) && (
                                   <p>
                                     <strong>วินิจฉัย:</strong>{" "}
                                     {[
-                                      ...(record.details.diagnosis || []),
+                                      ...toStringArray(record.details.diagnosis),
                                       record.details.diagnosisOthers,
                                     ]
                                       .filter(Boolean)
@@ -832,6 +997,37 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
           </div>
         </div>
       </div>
+
+      {/* Pet Photo Lightbox Modal */}
+      {previewImage && (
+        <div
+          onClick={() => setPreviewImage(null)}
+          className="fixed inset-0 bg-slate-900/75 backdrop-blur-xs z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-lg w-full bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200"
+          >
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
+              <h3 className="text-sm font-bold text-slate-900">{previewImage.name}</h3>
+              <button
+                type="button"
+                onClick={() => setPreviewImage(null)}
+                className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="bg-slate-950 flex items-center justify-center p-2">
+              <img
+                src={previewImage.url}
+                alt={previewImage.name}
+                className="max-h-[75vh] w-auto object-contain rounded-xl"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Receipt Detail Modal */}
       {selectedReceipt && (

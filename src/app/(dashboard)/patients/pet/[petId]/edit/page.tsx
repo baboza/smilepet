@@ -6,7 +6,7 @@ import { z } from "zod";
 import { ArrowLeft, Save, Camera, Dog } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useRef, useEffect, use } from "react";
+import { useState, useRef, useEffect, use, useMemo } from "react";
 import { uploadImage } from "@/lib/firebase/storage";
 import { db } from "@/lib/firebase/config";
 import { collection, doc, getDoc, getDocs, updateDoc } from "firebase/firestore";
@@ -43,7 +43,13 @@ const fetchOwners = async () => {
 
 export default function EditPetPage({ params }: { params: Promise<{ petId: string }> }) {
   const unwrappedParams = use(params);
-  const petId = unwrappedParams.petId;
+  const petId = useMemo(() => {
+    try {
+      return decodeURIComponent(unwrappedParams.petId);
+    } catch {
+      return unwrappedParams.petId;
+    }
+  }, [unwrappedParams.petId]);
   const router = useRouter();
   const queryClient = useQueryClient();
   
@@ -125,6 +131,10 @@ export default function EditPetPage({ params }: { params: Promise<{ petId: strin
       });
 
       queryClient.invalidateQueries({ queryKey: ["pet", petId] });
+      queryClient.invalidateQueries({ queryKey: ["ownerProfile", targetOwnerId] });
+      if (pet.ownerId && pet.ownerId !== targetOwnerId) {
+        queryClient.invalidateQueries({ queryKey: ["ownerProfile", pet.ownerId] });
+      }
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.coreDirectory });
 
       // Navigate back to owner profile (new owner if changed)
@@ -209,6 +219,9 @@ export default function EditPetPage({ params }: { params: Promise<{ petId: strin
                 disabled={isOwnersLoading}
               >
                 <option value="">เลือกเจ้าของ...</option>
+                {pet.ownerId && !owners?.some((o: any) => o.id === pet.ownerId) && (
+                  <option value={pet.ownerId}>เจ้าของปัจจุบัน ({pet.ownerId})</option>
+                )}
                 {owners?.map((owner: any) => (
                   <option key={owner.id} value={owner.id}>
                     {owner.name} {owner.phone ? `(${owner.phone})` : ""}
@@ -230,6 +243,10 @@ export default function EditPetPage({ params }: { params: Promise<{ petId: strin
                   <option value="แมว">แมว</option>
                   <option value="กระต่าย">กระต่าย</option>
                   <option value="Exotic">Exotic</option>
+                  {pet.species &&
+                    !["สุนัข", "แมว", "กระต่าย", "Exotic"].includes(pet.species) && (
+                      <option value={pet.species}>{pet.species}</option>
+                    )}
                 </select>
                 {errors.species && <p className="text-red-500 text-xs mt-1">{errors.species.message as string}</p>}
               </div>
@@ -272,6 +289,9 @@ export default function EditPetPage({ params }: { params: Promise<{ petId: strin
                   <option value="">เลือก...</option>
                   <option value="ผู้">ตัวผู้</option>
                   <option value="เมีย">ตัวเมีย</option>
+                  {pet.sex && !["ผู้", "เมีย"].includes(pet.sex) && (
+                    <option value={pet.sex}>{pet.sex}</option>
+                  )}
                 </select>
               </div>
               <div>
@@ -283,6 +303,9 @@ export default function EditPetPage({ params }: { params: Promise<{ petId: strin
                   <option value="">เลือก...</option>
                   <option value="ยังไม่ทำ">ยังไม่ทำ</option>
                   <option value="ทำแล้ว">ทำแล้ว</option>
+                  {pet.sterilization && !["ยังไม่ทำ", "ทำแล้ว"].includes(pet.sterilization) && (
+                    <option value={pet.sterilization}>{pet.sterilization}</option>
+                  )}
                 </select>
               </div>
             </div>

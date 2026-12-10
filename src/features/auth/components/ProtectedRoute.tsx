@@ -14,6 +14,8 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
     if (!loading) {
       if (!user && !pathname.startsWith("/login")) {
         router.push("/login");
+      } else if (user?.role === "customer") {
+        router.push("/portal");
       } else {
         setIsReady(true);
       }
