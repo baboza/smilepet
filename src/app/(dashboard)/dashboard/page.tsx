@@ -944,7 +944,7 @@ export default function DashboardPage() {
                 ))}
               </div>
             ) : agenda.groomings.length > 0 ? (
-              <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto pr-1">
+              <div className="divide-y divide-slate-100">
                 {agenda.groomings.map((g: any) => {
                   const isDone = g.status === "เสร็จสิ้น" || g.status === "เสร็จแล้ว";
                   const isWorking = g.status === "กำลังอาบ" || g.status === "กำลังทำ";
