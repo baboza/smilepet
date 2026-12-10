@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useRef, useEffect, Suspense } from "react";
 import { db } from "@/lib/firebase/config";
-import { collection, addDoc, getDocs, query, orderBy } from "firebase/firestore";
+import { collection, addDoc, getDocs, query, orderBy, where, doc, updateDoc } from "firebase/firestore";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/features/auth/contexts/AuthContext";
 
@@ -71,6 +71,7 @@ function ParasiteFormContent() {
   const searchParams = useSearchParams();
   const { user } = useAuth();
   const initialPetId = searchParams.get("petId") || "";
+  const linkedReceiptNumber = searchParams.get("receipt") || "";
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -121,6 +122,27 @@ function ParasiteFormContent() {
       const now = new Date();
       const dateStr = now.toISOString().split("T")[0];
 
+      let effectiveReceiptNumber = linkedReceiptNumber;
+      if (!effectiveReceiptNumber) {
+        const todayBkk = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(now);
+        const billsSnap = await getDocs(
+          query(collection(db, "linked_receipts"), where("petId", "==", data.petId))
+        );
+        const sameDayUnlinked = billsSnap.docs.find((d) => {
+          const b = d.data();
+          if (b.parasiteRecordId || b.groomingQueueId || b.hotelBookingId) return false;
+          const bIso = b.receipt_date || b.linkedAt;
+          if (!bIso) return false;
+          const bDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(
+            new Date(bIso)
+          );
+          return bDate === todayBkk;
+        });
+        if (sameDayUnlinked) {
+          effectiveReceiptNumber = sameDayUnlinked.data().receipt_number || sameDayUnlinked.id;
+        }
+      }
+
       const parasiteData = {
         petId: data.petId,
         preventionName: data.preventionNames.join(", "),
@@ -130,10 +152,17 @@ function ParasiteFormContent() {
         nextAppointmentDate: data.nextAppointmentDate || null,
         date: dateStr,
         createdAt: now.toISOString(),
-        createdBy: user?.uid || "unknown"
+        createdBy: user?.uid || "unknown",
+        ...(effectiveReceiptNumber ? { receiptNumber: effectiveReceiptNumber } : {}),
       };
 
-      await addDoc(collection(db, "parasite_preventions"), parasiteData);
+      const paraRef = await addDoc(collection(db, "parasite_preventions"), parasiteData);
+
+      if (effectiveReceiptNumber) {
+        await updateDoc(doc(db, "linked_receipts", effectiveReceiptNumber), {
+          parasiteRecordId: paraRef.id,
+        });
+      }
 
       // Create appointment if next appointment date is provided
       if (data.nextAppointmentDate) {

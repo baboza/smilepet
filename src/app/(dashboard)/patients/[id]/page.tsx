@@ -178,10 +178,60 @@ const fetchOwnerProfile = async (id: string) => {
         });
       });
 
+      vacSnap.docs.forEach((d) => {
+        const vac = d.data();
+        const matchedReceipt = vac.receiptNumber
+          ? receiptsByNumber.get(String(vac.receiptNumber))
+          : undefined;
+        if (matchedReceipt) usedReceiptDocIds.add(matchedReceipt.id);
+
+        history.push({
+          id: d.id,
+          category: "วัคซีน",
+          date: vac.date,
+          title: matchedReceipt
+            ? `${vac.vaccineName || "ฉีดวัคซีน"} • บิล #${matchedReceipt.data.receipt_number}`
+            : vac.vaccineName || "ฉีดวัคซีน",
+          details: matchedReceipt ? { ...vac, linkedBill: matchedReceipt.data } : vac,
+        });
+      });
+
+      parasiteSnap.docs.forEach((d) => {
+        const para = d.data();
+        let paraDate = para.date;
+        if (para.createdAt) {
+          const dt = new Date(para.createdAt);
+          paraDate = `${dt.toLocaleDateString("th-TH")} ${dt.toLocaleTimeString("th-TH", {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}`;
+        }
+        const matchedReceipt = para.receiptNumber
+          ? receiptsByNumber.get(String(para.receiptNumber))
+          : undefined;
+        if (matchedReceipt) usedReceiptDocIds.add(matchedReceipt.id);
+
+        history.push({
+          id: d.id,
+          category: "กำจัดปรสิต",
+          date: paraDate,
+          title: matchedReceipt
+            ? `${para.preventionName || "กำจัดปรสิต/เห็บหมัด"} • บิล #${matchedReceipt.data.receipt_number}`
+            : para.preventionName || "กำจัดปรสิต/เห็บหมัด",
+          details: matchedReceipt ? { ...para, linkedBill: matchedReceipt.data } : para,
+        });
+      });
+
       receiptSnap.docs.forEach((d) => {
         if (usedReceiptDocIds.has(d.id)) return;
         const receipt = d.data();
-        if (receipt.opdRecordId || receipt.groomingQueueId || receipt.hotelBookingId) {
+        if (
+          receipt.opdRecordId ||
+          receipt.groomingQueueId ||
+          receipt.hotelBookingId ||
+          receipt.vaccineRecordId ||
+          receipt.parasiteRecordId
+        ) {
           const hasOpd = receipt.opdRecordId && opdSnap.docs.some((o) => o.id === receipt.opdRecordId);
           const hasGroom =
             receipt.groomingQueueId &&
@@ -189,7 +239,13 @@ const fetchOwnerProfile = async (id: string) => {
           const hasHotel =
             receipt.hotelBookingId &&
             hotelSnap.docs.some((h) => h.id === receipt.hotelBookingId);
-          if (hasOpd || hasGroom || hasHotel) return;
+          const hasVac =
+            receipt.vaccineRecordId &&
+            vacSnap.docs.some((v) => v.id === receipt.vaccineRecordId);
+          const hasPara =
+            receipt.parasiteRecordId &&
+            parasiteSnap.docs.some((p) => p.id === receipt.parasiteRecordId);
+          if (hasOpd || hasGroom || hasHotel || hasVac || hasPara) return;
         }
         const rDate = receipt.receipt_date || receipt.linkedAt;
         let dateStr = "";
@@ -206,36 +262,6 @@ const fetchOwnerProfile = async (id: string) => {
           date: dateStr,
           title: `บิล #${receipt.receipt_number}`,
           details: receipt,
-        });
-      });
-
-      vacSnap.docs.forEach((d) => {
-        const vac = d.data();
-        history.push({
-          id: d.id,
-          category: "วัคซีน",
-          date: vac.date,
-          title: vac.vaccineName || "ฉีดวัคซีน",
-          details: vac,
-        });
-      });
-
-      parasiteSnap.docs.forEach((d) => {
-        const para = d.data();
-        let paraDate = para.date;
-        if (para.createdAt) {
-          const dt = new Date(para.createdAt);
-          paraDate = `${dt.toLocaleDateString("th-TH")} ${dt.toLocaleTimeString("th-TH", {
-            hour: "2-digit",
-            minute: "2-digit",
-          })}`;
-        }
-        history.push({
-          id: d.id,
-          category: "กำจัดปรสิต",
-          date: paraDate,
-          title: para.preventionName || "กำจัดปรสิต/เห็บหมัด",
-          details: para,
         });
       });
 
@@ -1175,7 +1201,10 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
                               </div>
                             )}
 
-                            {(record.category === "อาบน้ำตัดขน" || record.category === "ฝากเลี้ยง") &&
+                            {(record.category === "อาบน้ำตัดขน" ||
+                              record.category === "ฝากเลี้ยง" ||
+                              record.category === "วัคซีน" ||
+                              record.category === "กำจัดปรสิต") &&
                               record.details.linkedBill && (
                               <div className="space-y-1.5">
                                 {Array.isArray(record.details.linkedBill.line_items) &&
@@ -1300,15 +1329,28 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
                                   <div className="flex flex-wrap items-center gap-2">
                                     {Array.isArray(record.details.line_items) &&
                                       record.details.line_items.some((it: any) =>
-                                        /วัคซีน|พิษสุนัขบ้า|รวมแมว|รวมสุนัข|ลิวคีเมีย|fiv|felv|rabies|เห็บ|หมัด|พยาธิ|nexgard|bravecto|revolution|simparica|advocate|broadline|frontline|drontal/i.test(
+                                        /วัคซีน|พิษสุนัขบ้า|รวมแมว|รวมสุนัข|ลิวคีเมีย|fiv|felv|rabies/i.test(
                                           it.item_name || it.name || ""
                                         )
                                       ) && (
                                         <Link
-                                          href={`/appointments/new?petId=${activePet?.id || ""}`}
+                                          href={`/vaccine/new?petId=${activePet?.id || ""}&receipt=${record.details.receipt_number}`}
                                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors"
                                         >
-                                          ลงนัดวัคซีน/ปรสิต
+                                          ลงประวัติวัคซีน
+                                        </Link>
+                                      )}
+                                    {Array.isArray(record.details.line_items) &&
+                                      record.details.line_items.some((it: any) =>
+                                        /เห็บ|หมัด|พยาธิ|nexgard|bravecto|revolution|simparica|advocate|broadline|frontline|drontal/i.test(
+                                          it.item_name || it.name || ""
+                                        )
+                                      ) && (
+                                        <Link
+                                          href={`/parasite/new?petId=${activePet?.id || ""}&receipt=${record.details.receipt_number}`}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200 hover:bg-teal-100 transition-colors"
+                                        >
+                                          ลงประวัติปรสิต
                                         </Link>
                                       )}
                                     <Link

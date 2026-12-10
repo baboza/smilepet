@@ -291,9 +291,17 @@ function PosContent() {
         let resolvedGroomingId = initialGroomingId;
         let resolvedOpdId = initialOpdId;
         let resolvedHotelId = initialHotelId;
+        let resolvedVaccineId = searchParams.get("vaccineId") || "";
+        let resolvedParasiteId = searchParams.get("parasiteId") || "";
 
-        if (!resolvedGroomingId || !resolvedOpdId || !resolvedHotelId) {
-          const [groomSnap, opdSnap, hotelSnap] = await Promise.all([
+        if (
+          !resolvedGroomingId ||
+          !resolvedOpdId ||
+          !resolvedHotelId ||
+          !resolvedVaccineId ||
+          !resolvedParasiteId
+        ) {
+          const [groomSnap, opdSnap, hotelSnap, vacSnap, paraSnap] = await Promise.all([
             !resolvedGroomingId
               ? getDocs(query(collection(db, "grooming_queues"), where("petId", "==", selectedPet.id)))
               : Promise.resolve(null),
@@ -302,6 +310,12 @@ function PosContent() {
               : Promise.resolve(null),
             !resolvedHotelId
               ? getDocs(query(collection(db, "hotel_bookings"), where("petId", "==", selectedPet.id)))
+              : Promise.resolve(null),
+            !resolvedVaccineId
+              ? getDocs(query(collection(db, "vaccinations"), where("petId", "==", selectedPet.id)))
+              : Promise.resolve(null),
+            !resolvedParasiteId
+              ? getDocs(query(collection(db, "parasite_preventions"), where("petId", "==", selectedPet.id)))
               : Promise.resolve(null),
           ]);
 
@@ -345,6 +359,24 @@ function PosContent() {
             });
             if (matchH) resolvedHotelId = matchH.id;
           }
+
+          if (vacSnap) {
+            const matchV = vacSnap.docs.find((d) => {
+              const v = d.data();
+              if (v.receiptNumber) return false;
+              return v.date === bkkToday;
+            });
+            if (matchV) resolvedVaccineId = matchV.id;
+          }
+
+          if (paraSnap) {
+            const matchP = paraSnap.docs.find((d) => {
+              const p = d.data();
+              if (p.receiptNumber) return false;
+              return p.date === bkkToday;
+            });
+            if (matchP) resolvedParasiteId = matchP.id;
+          }
         }
 
         await setDoc(doc(db, "linked_receipts", receiptNumber), {
@@ -359,6 +391,8 @@ function PosContent() {
           ...(resolvedGroomingId ? { groomingQueueId: resolvedGroomingId } : {}),
           ...(resolvedOpdId ? { opdRecordId: resolvedOpdId } : {}),
           ...(resolvedHotelId ? { hotelBookingId: resolvedHotelId } : {}),
+          ...(resolvedVaccineId ? { vaccineRecordId: resolvedVaccineId } : {}),
+          ...(resolvedParasiteId ? { parasiteRecordId: resolvedParasiteId } : {}),
           ...(initialAdmitId ? { admitRecordId: initialAdmitId } : {}),
           line_items: cart.map((it) => ({
             item_name: it.name,
@@ -385,6 +419,16 @@ function PosContent() {
             paid: true,
           });
           queryClient.invalidateQueries({ queryKey: ["hotelBookings"] });
+        }
+        if (resolvedVaccineId) {
+          await updateDoc(doc(db, "vaccinations", resolvedVaccineId), {
+            receiptNumber,
+          });
+        }
+        if (resolvedParasiteId) {
+          await updateDoc(doc(db, "parasite_preventions", resolvedParasiteId), {
+            receiptNumber,
+          });
         }
         if (initialAdmitId) {
           await updateDoc(doc(db, "admit_records", initialAdmitId), {

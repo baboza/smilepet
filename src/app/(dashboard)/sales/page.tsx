@@ -408,10 +408,12 @@ export default function SalesPage() {
         new Date(receiptIso)
       );
 
-      const [groomSnap, opdSnap, hotelSnap] = await Promise.all([
+      const [groomSnap, opdSnap, hotelSnap, vacSnap, paraSnap] = await Promise.all([
         getDocs(query(collection(db, "grooming_queues"), where("petId", "==", pet.id))),
         getDocs(query(collection(db, "opd_records"), where("petId", "==", pet.id))),
         getDocs(query(collection(db, "hotel_bookings"), where("petId", "==", pet.id))),
+        getDocs(query(collection(db, "vaccinations"), where("petId", "==", pet.id))),
+        getDocs(query(collection(db, "parasite_preventions"), where("petId", "==", pet.id))),
       ]);
 
       const matchGroom = groomSnap.docs.find((d) => {
@@ -434,6 +436,16 @@ export default function SalesPage() {
         return h.status === "เช็คอินแล้ว" || h.checkOut === bkkDate || h.checkIn === bkkDate;
       });
 
+      const matchVac = vacSnap.docs.find((d) => {
+        const v = d.data();
+        return !v.receiptNumber && v.date === bkkDate;
+      });
+
+      const matchPara = paraSnap.docs.find((d) => {
+        const p = d.data();
+        return !p.receiptNumber && p.date === bkkDate;
+      });
+
       await setDoc(doc(db, "linked_receipts", receipt.receipt_number), {
         receipt_number: receipt.receipt_number,
         petId: pet.id,
@@ -447,6 +459,8 @@ export default function SalesPage() {
         ...(matchGroom ? { groomingQueueId: matchGroom.id } : {}),
         ...(matchOpd ? { opdRecordId: matchOpd.id } : {}),
         ...(matchHotel ? { hotelBookingId: matchHotel.id } : {}),
+        ...(matchVac ? { vaccineRecordId: matchVac.id } : {}),
+        ...(matchPara ? { parasiteRecordId: matchPara.id } : {}),
         line_items: receipt.line_items || [],
       });
 
@@ -465,6 +479,16 @@ export default function SalesPage() {
         await updateDoc(doc(db, "hotel_bookings", matchHotel.id), {
           receiptNumber: receipt.receipt_number,
           paid: true,
+        });
+      }
+      if (matchVac) {
+        await updateDoc(doc(db, "vaccinations", matchVac.id), {
+          receiptNumber: receipt.receipt_number,
+        });
+      }
+      if (matchPara) {
+        await updateDoc(doc(db, "parasite_preventions", matchPara.id), {
+          receiptNumber: receipt.receipt_number,
         });
       }
 
