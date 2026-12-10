@@ -33,6 +33,9 @@ export const metadata: Metadata = {
   alternates: {
     canonical: "https://smilepet.site",
   },
+  verification: {
+    google: "RTkg2aNYHHVvFsUW18iATjlbxCmi-y3WQknt6sBfcmI",
+  },
   openGraph: {
     type: "website",
     locale: "th_TH",
