@@ -137,22 +137,89 @@ export default function PublicHomePage() {
 
   const publishedPosts = cmsPosts.filter((p) => p.status === "published").slice(0, 6);
 
+  const faqItems = [
+    {
+      q: "คลินิกสมายล์เพ็ทรักษาสัตว์ มหาสารคาม เปิดให้บริการวันและเวลาไหนบ้าง?",
+      a: "เปิดให้บริการวันจันทร์ – วันพฤหัสบดี เวลา 17:00 – 21:00 น. และวันเสาร์ – วันอาทิตย์ เวลา 09:00 – 21:00 น. (หยุดวันศุกร์) เหมาะสำหรับผู้ที่เลิกงานช่วงเย็นและวันหยุดสุดสัปดาห์",
+    },
+    {
+      q: "มีบริการฉีดวัคซีนสุนัข-แมว และป้องกันเห็บหมัด พยาธิเม็ดเลือดไหม?",
+      a: "มีครบทุกโปรแกรม ทั้งวัคซีนรวม 5–6 โรค พิษสุนัขบ้า วัคซีนรวมแมว (FVRCP) ลิวคีเมีย (FeLV) รวมถึงยาเคี้ยวและยาหยดป้องกันเห็บหมัด พยาธิหนอนหัวใจ พร้อมระบบแจ้งเตือนนัดซ้ำอัตโนมัติ",
+    },
+    {
+      q: "ไม่สะดวกพาน้องมาคลินิก มีบริการสัตวแพทย์นอกสถานที่ในมหาสารคามไหม?",
+      a: "มีบริการสัตวแพทย์นอกสถานที่สำหรับฉีดวัคซีน กำจัดเห็บหมัด-พยาธิ และตรวจเบื้องต้นถึงบ้านในเขตอำเภอเมืองมหาสารคามและพื้นที่ใกล้เคียง สามารถโทรนัดคิวได้ที่ 092-620-9566",
+    },
+    {
+      q: "คลินิกรับรักษาโรค FIP แมว ตรวจเลือด ขูดหินปูน และฝากเลี้ยงแมวไหม?",
+      a: "รับครบวงจรครับ มีตรวจเลือด CBC/เคมีเลือด ชุดตรวจ FIV-FeLV-พาโว-พยาธิเม็ดเลือด รักษา FIP ด้วยยา GS-441524 ขูดหินปูนสุนัข-แมว อาบน้ำตัดขน และห้องแอร์ฝากเลี้ยงแมวแยกโซน",
+    },
+  ];
+
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "VeterinaryCare",
-    name: site.clinicName,
-    url: "https://smilepet.site",
-    telephone: site.phone,
-    address: {
-      "@type": "PostalAddress",
-      streetAddress: site.address,
-      addressLocality: "เมืองมหาสารคาม",
-      addressRegion: "มหาสารคาม",
-      postalCode: "44000",
-      addressCountry: "TH",
-    },
-    sameAs: [site.facebookUrl].filter(Boolean),
-    hasMap: site.googleMapsUrl,
+    "@graph": [
+      {
+        "@type": "VeterinaryCare",
+        "@id": "https://smilepet.site/#clinic",
+        name: site.clinicName,
+        alternateName: ["SmilePet Clinic Maha Sarakham", "คลินิกสมายล์เพ็ท มหาสารคาม"],
+        url: "https://smilepet.site",
+        telephone: site.phone,
+        priceRange: "฿฿",
+        address: {
+          "@type": "PostalAddress",
+          streetAddress: site.address,
+          addressLocality: "เมืองมหาสารคาม",
+          addressRegion: "มหาสารคาม",
+          postalCode: "44000",
+          addressCountry: "TH",
+        },
+        areaServed: {
+          "@type": "AdministrativeArea",
+          name: "จังหวัดมหาสารคาม",
+        },
+        openingHoursSpecification: [
+          {
+            "@type": "OpeningHoursSpecification",
+            dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday"],
+            opens: "17:00",
+            closes: "21:00",
+          },
+          {
+            "@type": "OpeningHoursSpecification",
+            dayOfWeek: ["Saturday", "Sunday"],
+            opens: "09:00",
+            closes: "21:00",
+          },
+        ],
+        hasOfferCatalog: {
+          "@type": "OfferCatalog",
+          name: "บริการสัตวแพทย์ คลินิกสมายล์เพ็ทรักษาสัตว์ มหาสารคาม",
+          itemListElement: activeServices.map((s) => ({
+            "@type": "Offer",
+            itemOffered: {
+              "@type": "Service",
+              name: s.title,
+              description: s.description,
+            },
+          })),
+        },
+        sameAs: [site.facebookUrl].filter(Boolean),
+        hasMap: site.googleMapsUrl,
+      },
+      {
+        "@type": "FAQPage",
+        mainEntity: faqItems.map((item) => ({
+          "@type": "Question",
+          name: item.q,
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: item.a,
+          },
+        })),
+      },
+    ],
   };
 
   return (
@@ -519,6 +586,32 @@ export default function PublicHomePage() {
               </p>
             </div>
           )}
+        </div>
+      </section>
+
+      {/* FAQ Section for Local Users & AI Search */}
+      <section className="py-14 sm:py-16 bg-mint-50/40 border-b border-mint-100/60">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+          <div className="text-center max-w-2xl mx-auto">
+            <span className="inline-block px-3 py-1 rounded-full bg-mint-100 text-mint-700 text-xs font-bold uppercase tracking-wider">
+              FAQ
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
+              คำถามที่พบบ่อย (รักษาสัตว์ มหาสารคาม)
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {faqItems.map((item, idx) => (
+              <div
+                key={idx}
+                className="bg-white rounded-2xl border border-mint-100 p-5 shadow-xs space-y-2"
+              >
+                <h3 className="text-sm font-bold text-slate-900">{item.q}</h3>
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{item.a}</p>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
