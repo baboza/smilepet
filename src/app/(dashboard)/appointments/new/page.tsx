@@ -41,6 +41,7 @@ function AppointmentFormContent() {
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const initialPetId = searchParams.get("petId") || "";
+  const initialDate = searchParams.get("date") || new Date().toISOString().split("T")[0];
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -53,7 +54,7 @@ function AppointmentFormContent() {
     resolver: zodResolver(appointmentSchema),
     defaultValues: {
       petId: initialPetId,
-      date: new Date().toISOString().split("T")[0],
+      date: initialDate,
       time: "10:00",
       status: "confirmed"
     }

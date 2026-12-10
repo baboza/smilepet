@@ -135,11 +135,40 @@ const getSpeciesPrefix = (species?: string) => {
   return "";
 };
 
+const PetThumb = ({
+  imageUrl,
+  name,
+  species,
+  sizeClass = "w-9 h-9",
+}: {
+  imageUrl?: string | null;
+  name?: string;
+  species?: string;
+  sizeClass?: string;
+}) => {
+  if (imageUrl) {
+    return (
+      <img
+        src={imageUrl}
+        alt={name || "Pet"}
+        className={`${sizeClass} rounded-full object-cover border border-slate-200 shrink-0`}
+      />
+    );
+  }
+  return (
+    <div
+      className={`${sizeClass} rounded-full bg-slate-100 flex items-center justify-center text-sm shrink-0`}
+    >
+      {species === "แมว" ? "🐱" : "🐶"}
+    </div>
+  );
+};
+
 function SearchablePetSelect({
   pets,
   onSelect,
 }: {
-  pets: { id: string; name: string; species?: string; ownerName: string; ownerId: string }[];
+  pets: { id: string; name: string; species?: string; photoUrl?: string; ownerName: string; ownerId: string }[];
   onSelect: (id: string) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -198,17 +227,25 @@ function SearchablePetSelect({
               <button
                 type="button"
                 key={pet.id}
-                className="w-full text-left px-3 py-2 border-b last:border-b-0 border-slate-100 hover:bg-mint-50/60 transition-colors"
+                className="w-full text-left px-3 py-2 border-b last:border-b-0 border-slate-100 hover:bg-mint-50/60 transition-colors flex items-center gap-2.5"
                 onClick={() => {
                   onSelect(pet.id);
                   setIsOpen(false);
                   setSearch("");
                 }}
               >
-                <p className="text-xs font-semibold text-slate-900">
-                  {getSpeciesPrefix(pet.species)} {pet.name}
-                </p>
-                <p className="text-[11px] text-slate-500">เจ้าของ: {pet.ownerName}</p>
+                <PetThumb
+                  imageUrl={pet.photoUrl}
+                  name={pet.name}
+                  species={pet.species}
+                  sizeClass="w-8 h-8"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-900 truncate">
+                    {getSpeciesPrefix(pet.species)} {pet.name}
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate">เจ้าของ: {pet.ownerName}</p>
+                </div>
               </button>
             ))
           ) : (
@@ -255,6 +292,7 @@ export default function SalesPage() {
       id: p.id,
       name: p.name,
       species: p.species || "",
+      photoUrl: p.imageUrl || p.photoUrl || "",
       ownerId: p.ownerId || "",
       ownerName: directory.ownersMap.get(p.ownerId)?.name || "ไม่ระบุ",
     }));
@@ -706,29 +744,37 @@ export default function SalesPage() {
                               <td className="py-3 px-4 align-top">
                                 {linked ? (
                                   <div className="flex items-center justify-between gap-2">
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-1">
-                                        <span className="font-bold text-slate-900 truncate">
-                                          {prefix ? `${prefix} ` : ""}
-                                          {linked.petName}
-                                        </span>
-                                        {linkedOwnerId && (
-                                          <Link
-                                            href={`/patients/${linkedOwnerId}`}
-                                            className="text-blue-500 hover:text-blue-700 shrink-0"
-                                            title="เปิดแฟ้ม"
-                                          >
-                                            <ExternalLink size={12} />
-                                          </Link>
-                                        )}
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <PetThumb
+                                        imageUrl={petObj?.imageUrl || petObj?.photoUrl}
+                                        name={linked.petName}
+                                        species={petObj?.species || linked?.petSpecies}
+                                        sizeClass="w-9 h-9"
+                                      />
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1">
+                                          <span className="font-bold text-slate-900 truncate">
+                                            {prefix ? `${prefix} ` : ""}
+                                            {linked.petName}
+                                          </span>
+                                          {linkedOwnerId && (
+                                            <Link
+                                              href={`/patients/${linkedOwnerId}`}
+                                              className="text-blue-500 hover:text-blue-700 shrink-0"
+                                              title="เปิดแฟ้ม"
+                                            >
+                                              <ExternalLink size={12} />
+                                            </Link>
+                                          )}
+                                        </div>
+                                        <p className="text-[11px] text-slate-500 truncate">
+                                          {linked.ownerName || "-"}
+                                        </p>
                                       </div>
-                                      <p className="text-[11px] text-slate-500 truncate">
-                                        {linked.ownerName || "-"}
-                                      </p>
                                     </div>
                                     <button
                                       onClick={() => handleUnlinkPet(receipt.receipt_number)}
-                                      className="p-1 text-slate-400 hover:text-blue-600 rounded print:hidden"
+                                      className="p-1 text-slate-400 hover:text-blue-600 rounded print:hidden shrink-0"
                                       title="เปลี่ยนสัตว์เลี้ยง"
                                     >
                                       <Edit3 size={12} />
@@ -824,15 +870,25 @@ export default function SalesPage() {
                       return (
                         <div key={receipt.receipt_number} className="p-3.5 space-y-2">
                           <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="text-sm font-bold text-slate-900 truncate">
-                                {linked
-                                  ? `${prefix ? `${prefix} ` : ""}${linked.petName}`
-                                  : `บิล #${receipt.receipt_number}`}
-                              </p>
-                              <p className="text-[11px] text-slate-400 tabular-nums">
-                                {timeStr} น. {linked?.ownerName ? `• ${linked.ownerName}` : ""}
-                              </p>
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {linked && (
+                                <PetThumb
+                                  imageUrl={petObj?.imageUrl || petObj?.photoUrl}
+                                  name={linked.petName}
+                                  species={petObj?.species || linked?.petSpecies}
+                                  sizeClass="w-10 h-10"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <p className="text-sm font-bold text-slate-900 truncate">
+                                  {linked
+                                    ? `${prefix ? `${prefix} ` : ""}${linked.petName}`
+                                    : `บิล #${receipt.receipt_number}`}
+                                </p>
+                                <p className="text-[11px] text-slate-400 tabular-nums">
+                                  {timeStr} น. {linked?.ownerName ? `• ${linked.ownerName}` : ""}
+                                </p>
+                              </div>
                             </div>
                             <div className="text-right shrink-0">
                               {payment.isTransferOnly ? (
@@ -956,33 +1012,48 @@ export default function SalesPage() {
 
                           <td className="py-3.5 px-5">
                             {linkedData ? (
-                              <div className="flex items-center justify-between gap-2 bg-blue-50/70 px-3 py-2 rounded-xl border border-blue-100">
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="text-xs font-bold text-blue-900 truncate">
-                                      น้อง: {linkedData.petName}
-                                    </span>
-                                    {linkedOwnerId && (
-                                      <Link
-                                        href={`/patients/${linkedOwnerId}`}
-                                        className="text-blue-500 hover:text-blue-700 shrink-0"
-                                        title="เปิดแฟ้มผู้ป่วย"
-                                      >
-                                        <ExternalLink size={12} />
-                                      </Link>
-                                    )}
+                              (() => {
+                                const petObj = linkedData.petId
+                                  ? directory?.petsMap.get(linkedData.petId)
+                                  : undefined;
+                                return (
+                                  <div className="flex items-center justify-between gap-2 bg-blue-50/70 px-3 py-2 rounded-xl border border-blue-100">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <PetThumb
+                                        imageUrl={petObj?.imageUrl || petObj?.photoUrl}
+                                        name={linkedData.petName}
+                                        species={petObj?.species || linkedData.petSpecies}
+                                        sizeClass="w-9 h-9"
+                                      />
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5">
+                                          <span className="text-xs font-bold text-blue-900 truncate">
+                                            น้อง: {linkedData.petName}
+                                          </span>
+                                          {linkedOwnerId && (
+                                            <Link
+                                              href={`/patients/${linkedOwnerId}`}
+                                              className="text-blue-500 hover:text-blue-700 shrink-0"
+                                              title="เปิดแฟ้มผู้ป่วย"
+                                            >
+                                              <ExternalLink size={12} />
+                                            </Link>
+                                          )}
+                                        </div>
+                                        <p className="text-[11px] text-blue-600 truncate">
+                                          เจ้าของ: {linkedData.ownerName || "ไม่ระบุ"}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <button
+                                      onClick={() => handleUnlinkPet(receipt.receipt_number)}
+                                      className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold bg-white text-blue-600 px-2.5 py-1 rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors"
+                                    >
+                                      <Edit3 size={12} /> แก้ไข
+                                    </button>
                                   </div>
-                                  <p className="text-[11px] text-blue-600 truncate">
-                                    เจ้าของ: {linkedData.ownerName || "ไม่ระบุ"}
-                                  </p>
-                                </div>
-                                <button
-                                  onClick={() => handleUnlinkPet(receipt.receipt_number)}
-                                  className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold bg-white text-blue-600 px-2.5 py-1 rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors"
-                                >
-                                  <Edit3 size={12} /> แก้ไข
-                                </button>
-                              </div>
+                                );
+                              })()
                             ) : (
                               <SearchablePetSelect
                                 pets={petsList}
