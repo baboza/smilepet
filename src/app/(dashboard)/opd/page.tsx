@@ -18,6 +18,7 @@ import {
   Image as ImageIcon,
   ExternalLink,
   Syringe,
+  Receipt,
 } from "lucide-react";
 
 import { db } from "@/lib/firebase/config";
@@ -36,20 +37,22 @@ const TREATMENT_LABELS: Record<string, string> = {
 };
 
 const fetchOpdList = async () => {
-  const [opdSnap, gsSnap] = await Promise.all([
+  const [opdSnap, gsSnap, billSnap] = await Promise.all([
     getDocs(query(collection(db, "opd_records"), orderBy("createdAt", "desc"), limit(200))),
     getDocs(query(collection(db, "gs_records"), orderBy("date", "desc"), limit(200))),
+    getDocs(collection(db, "linked_receipts")),
   ]);
   return {
     opd: opdSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
     gs: gsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
+    bills: billSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
   };
 };
 
 export default function OPDPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFilter, setDateFilter] = useState<"ทั้งหมด" | "วันนี้" | "สัปดาห์นี้" | "เดือนนี้">("ทั้งหมด");
-  const [typeFilter, setTypeFilter] = useState<"ทั้งหมด" | "OPD" | "GS">("ทั้งหมด");
+  const [typeFilter, setTypeFilter] = useState<"ทั้งหมด" | "OPD" | "GS" | "BILL">("ทั้งหมด");
   const [onlyWithFiles, setOnlyWithFiles] = useState(false);
   const [itemsPerPage, setItemsPerPage] = useState(20);
   const [currentPage, setCurrentPage] = useState(1);
@@ -68,9 +71,17 @@ export default function OPDPage() {
   const opdRecords = useMemo(() => {
     if (!rawRecords) return [];
 
+    const billsByNumber = new Map<string, any>();
+    (rawRecords.bills || []).forEach((b: any) => {
+      billsByNumber.set(String(b.receipt_number || b.id), b);
+    });
+    const usedBillIds = new Set<string>();
+
     const mappedOpd = (rawRecords.opd || []).map((r: any) => {
       const pet = directory?.petsMap.get(r.petId);
       const owner = pet ? directory?.ownersMap.get(pet.ownerId) : undefined;
+      const matchedBill = r.receiptNumber ? billsByNumber.get(String(r.receiptNumber)) : undefined;
+      if (matchedBill) usedBillIds.add(matchedBill.id);
 
       const ccParts = [
         ...(Array.isArray(r.chiefComplaint?.items) ? r.chiefComplaint.items : []),
@@ -82,11 +93,21 @@ export default function OPDPage() {
         r.diagnosisOthers,
       ].filter(Boolean);
 
-      const treatments = r.treatment
-        ? Object.entries(r.treatment)
-            .filter(([, v]) => v === true)
-            .map(([k]) => TREATMENT_LABELS[k] || k)
-        : [];
+      const treatments = [
+        ...(r.treatment
+          ? Object.entries(r.treatment)
+              .filter(([, v]) => v === true)
+              .map(([k]) => TREATMENT_LABELS[k] || k)
+          : []),
+        ...(matchedBill
+          ? [
+              `บิล #${matchedBill.receipt_number || matchedBill.id}`,
+              matchedBill.total_money
+                ? `฿${Number(matchedBill.total_money).toLocaleString()}`
+                : null,
+            ].filter(Boolean)
+          : []),
+      ] as string[];
 
       const attachments = Array.isArray(r.attachments) ? r.attachments : [];
 
@@ -159,7 +180,60 @@ export default function OPDPage() {
       };
     });
 
-    return [...mappedOpd, ...mappedGs].sort(
+    const mappedBills = (rawRecords.bills || [])
+      .filter((b: any) => !usedBillIds.has(b.id) && !b.opdRecordId)
+      .map((b: any) => {
+      const pet = directory?.petsMap.get(b.petId);
+      const owner = pet ? directory?.ownersMap.get(pet.ownerId) : undefined;
+      const lineItems = Array.isArray(b.line_items) ? b.line_items : [];
+      const receiptNumber = b.receipt_number || b.id;
+      const totalMoney = Number(b.total_money || 0);
+
+      const rawDate = b.receipt_date
+        ? new Date(b.receipt_date)
+        : b.linkedAt
+          ? new Date(b.linkedAt)
+          : null;
+      const validDate = rawDate && !isNaN(rawDate.getTime()) ? rawDate : null;
+
+      const itemsSummary = lineItems
+        .map((it: any) => {
+          const name = it.item_name || it.name || "รายการ";
+          const qty = it.quantity || 1;
+          return qty > 1 ? `${name} x${qty}` : name;
+        })
+        .join(", ");
+
+      return {
+        id: `bill_${b.id}`,
+        recordType: "BILL" as const,
+        receiptNumber,
+        totalMoney,
+        lineItems,
+        petId: b.petId || "",
+        petName: pet?.name || b.petName || "ไม่ระบุชื่อ",
+        petSpecies: pet?.species || b.petSpecies || "สุนัข",
+        petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
+        ownerName: owner?.name || b.ownerName || "ไม่ระบุเจ้าของ",
+        ownerId: owner?.id || b.ownerId || "",
+        chiefComplaint: `เลขที่บิล #${receiptNumber}`,
+        diagnosis: itemsSummary || `บิลค่ารักษา/บริการ #${receiptNumber}`,
+        treatments: [
+          "บิลที่ผูกแล้ว",
+          totalMoney > 0 ? `฿${totalMoney.toLocaleString()}` : null,
+        ].filter(Boolean) as string[],
+        attachments: [],
+        weight: "",
+        general: `#${receiptNumber}`,
+        temperature: "",
+        notes: "",
+        dateObj: validDate,
+        dateStr: validDate ? format(validDate, "dd/MM/yyyy") : "-",
+        timeStr: validDate ? format(validDate, "HH:mm") : "",
+      };
+    });
+
+    return [...mappedOpd, ...mappedGs, ...mappedBills].sort(
       (a, b) => (b.dateObj?.getTime() || 0) - (a.dateObj?.getTime() || 0)
     );
   }, [rawRecords, directory]);
@@ -197,7 +271,8 @@ export default function OPDPage() {
         r.petName.toLowerCase().includes(q) ||
         r.ownerName.toLowerCase().includes(q) ||
         r.diagnosis.toLowerCase().includes(q) ||
-        r.chiefComplaint.toLowerCase().includes(q)
+        r.chiefComplaint.toLowerCase().includes(q) ||
+        ("receiptNumber" in r && r.receiptNumber && String(r.receiptNumber).toLowerCase().includes(q))
       );
     });
   }, [opdRecords, searchQuery, dateFilter, typeFilter, onlyWithFiles]);
@@ -253,7 +328,7 @@ export default function OPDPage() {
             </div>
 
             <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-              {(["ทั้งหมด", "OPD", "GS"] as const).map((t) => (
+              {(["ทั้งหมด", "OPD", "GS", "BILL"] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTypeFilter(t)}
@@ -263,7 +338,7 @@ export default function OPDPage() {
                       : "text-slate-500 hover:text-slate-900"
                   }`}
                 >
-                  {t === "GS" ? "ฉีด GS" : t}
+                  {t === "GS" ? "ฉีด GS" : t === "BILL" ? "บิลรักษา" : t}
                 </button>
               ))}
             </div>
@@ -387,6 +462,11 @@ export default function OPDPage() {
                                 <Syringe size={10} /> GS
                               </span>
                             )}
+                            {rec.recordType === "BILL" && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                                <Receipt size={10} /> บิล
+                              </span>
+                            )}
                             <p className="font-semibold text-slate-800 truncate">{rec.diagnosis}</p>
                           </div>
                           {rec.chiefComplaint !== "-" && (
@@ -482,7 +562,15 @@ export default function OPDPage() {
                         GS
                       </span>
                     )}
-                    <span className="font-semibold text-slate-900">วินิจฉัย:</span> {rec.diagnosis}
+                    {rec.recordType === "BILL" && (
+                      <span className="inline-flex items-center gap-1 mr-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        บิล
+                      </span>
+                    )}
+                    <span className="font-semibold text-slate-900">
+                      {rec.recordType === "BILL" ? "รายการ:" : "วินิจฉัย:"}
+                    </span>{" "}
+                    {rec.diagnosis}
                   </p>
                   {rec.attachments.length > 0 && (
                     <span className="inline-flex items-center gap-1 mt-2 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700">
@@ -572,42 +660,90 @@ export default function OPDPage() {
             </div>
 
             <div className="p-5 space-y-3.5 text-sm max-h-[70vh] overflow-y-auto">
-              <div className="grid grid-cols-3 gap-2.5 bg-slate-50 p-3 rounded-xl text-xs">
-                <div>
-                  <p className="text-slate-400">น้ำหนัก</p>
-                  <p className="font-bold text-slate-900 mt-0.5">
-                    {selectedRecord.weight ? `${selectedRecord.weight} kg` : "-"}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-slate-400">
-                    {selectedRecord.recordType === "GS" ? "ตำแหน่งฉีด" : "General"}
-                  </p>
-                  <p className="font-bold text-slate-900 mt-0.5">{selectedRecord.general || "-"}</p>
-                </div>
-                <div>
-                  <p className="text-slate-400">
-                    {selectedRecord.recordType === "GS" ? "ปริมาณยา" : "Temp"}
-                  </p>
-                  <p className="font-bold text-slate-900 mt-0.5">
-                    {selectedRecord.recordType === "GS"
-                      ? selectedRecord.doseMl
-                        ? `${selectedRecord.doseMl} ml`
-                        : "-"
-                      : selectedRecord.temperature || "-"}
-                  </p>
-                </div>
-              </div>
+              {selectedRecord.recordType === "BILL" ? (
+                <>
+                  <div className="grid grid-cols-3 gap-2.5 bg-emerald-50/70 border border-emerald-100 p-3 rounded-xl text-xs">
+                    <div>
+                      <p className="text-emerald-700/70">เลขที่ใบเสร็จ</p>
+                      <p className="font-bold text-slate-900 mt-0.5">#{selectedRecord.receiptNumber}</p>
+                    </div>
+                    <div>
+                      <p className="text-emerald-700/70">จำนวนรายการ</p>
+                      <p className="font-bold text-slate-900 mt-0.5">
+                        {selectedRecord.lineItems?.length || 0} รายการ
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-emerald-700/70">ยอดรวมสุทธิ</p>
+                      <p className="font-bold text-emerald-700 mt-0.5 tabular-nums">
+                        ฿{Number(selectedRecord.totalMoney || 0).toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
 
-              <div>
-                <p className="text-xs font-semibold text-slate-400 mb-0.5">อาการสำคัญ (Chief Complaint)</p>
-                <p className="text-slate-800">{selectedRecord.chiefComplaint}</p>
-              </div>
+                  <div>
+                    <p className="text-xs font-semibold text-slate-400 mb-1.5">
+                      รายการในบิล (ดึงอัตโนมัติจาก POS/ยอดขาย)
+                    </p>
+                    {selectedRecord.lineItems?.length > 0 ? (
+                      <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                        {selectedRecord.lineItems.map((it: any, idx: number) => (
+                          <div key={idx} className="flex items-center justify-between px-3 py-2 text-xs bg-white">
+                            <span className="font-medium text-slate-800">
+                              {it.item_name || it.name || "รายการ"}{" "}
+                              <span className="text-slate-400">x{it.quantity || 1}</span>
+                            </span>
+                            <span className="font-semibold text-slate-900 tabular-nums">
+                              ฿{Number(it.total_money ?? (it.price || 0) * (it.quantity || 1)).toLocaleString()}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500">ไม่มีรายละเอียดรายการสินค้าในบิลนี้</p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-3 gap-2.5 bg-slate-50 p-3 rounded-xl text-xs">
+                    <div>
+                      <p className="text-slate-400">น้ำหนัก</p>
+                      <p className="font-bold text-slate-900 mt-0.5">
+                        {selectedRecord.weight ? `${selectedRecord.weight} kg` : "-"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">
+                        {selectedRecord.recordType === "GS" ? "ตำแหน่งฉีด" : "General"}
+                      </p>
+                      <p className="font-bold text-slate-900 mt-0.5">{selectedRecord.general || "-"}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">
+                        {selectedRecord.recordType === "GS" ? "ปริมาณยา" : "Temp"}
+                      </p>
+                      <p className="font-bold text-slate-900 mt-0.5">
+                        {selectedRecord.recordType === "GS"
+                          ? selectedRecord.doseMl
+                            ? `${selectedRecord.doseMl} ml`
+                            : "-"
+                          : selectedRecord.temperature || "-"}
+                      </p>
+                    </div>
+                  </div>
 
-              <div>
-                <p className="text-xs font-semibold text-slate-400 mb-0.5">การวินิจฉัย (Diagnosis)</p>
-                <p className="font-semibold text-slate-900">{selectedRecord.diagnosis}</p>
-              </div>
+                  <div>
+                    <p className="text-xs font-semibold text-slate-400 mb-0.5">อาการสำคัญ (Chief Complaint)</p>
+                    <p className="text-slate-800">{selectedRecord.chiefComplaint}</p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs font-semibold text-slate-400 mb-0.5">การวินิจฉัย (Diagnosis)</p>
+                    <p className="font-semibold text-slate-900">{selectedRecord.diagnosis}</p>
+                  </div>
+                </>
+              )}
 
               {selectedRecord.treatments.length > 0 && (
                 <div>

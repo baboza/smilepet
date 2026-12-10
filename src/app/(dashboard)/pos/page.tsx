@@ -3,7 +3,7 @@
 import { useState, useMemo, useRef, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { doc, setDoc } from "firebase/firestore";
+import { doc, setDoc, updateDoc } from "firebase/firestore";
 import {
   ShoppingCart,
   Plus,
@@ -70,6 +70,8 @@ function PosContent() {
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const initialPetId = searchParams.get("petId") || "";
+  const initialGroomingId = searchParams.get("groomingId") || "";
+  const initialOpdId = searchParams.get("opdId") || "";
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ทั้งหมด");
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -133,14 +135,20 @@ function PosContent() {
 
   const petsList = useMemo(() => {
     if (!directory) return [];
-    return directory.pets.map((p) => ({
-      id: p.id,
-      name: p.name,
-      species: p.species || "-",
-      status: p.status || "มีชีวิต",
-      ownerId: p.ownerId || "",
-      ownerName: directory.ownersMap.get(p.ownerId)?.name || "ไม่ระบุ",
-    }));
+    return directory.pets.map((p) => {
+      const owner = directory.ownersMap.get(p.ownerId);
+      return {
+        id: p.id,
+        name: p.name,
+        species: p.species || "-",
+        breed: p.breed || "",
+        status: p.status || "มีชีวิต",
+        imageUrl: p.imageUrl || p.photoUrl || null,
+        ownerId: p.ownerId || "",
+        ownerName: owner?.name || "ไม่ระบุ",
+        ownerPhone: owner?.phone || "",
+      };
+    });
   }, [directory]);
 
   const selectedPet = petsList.find((p) => p.id === selectedPetId);
@@ -152,7 +160,9 @@ function PosContent() {
       .filter(
         (p) =>
           p.name.toLowerCase().includes(q) ||
-          p.ownerName.toLowerCase().includes(q)
+          p.breed.toLowerCase().includes(q) ||
+          p.ownerName.toLowerCase().includes(q) ||
+          p.ownerPhone.toLowerCase().includes(q)
       )
       .slice(0, 30);
   }, [petsList, petSearch]);
@@ -282,12 +292,27 @@ function PosContent() {
           linkedAt: nowIso,
           receipt_date: nowIso,
           total_money: totalAmount,
+          ...(initialGroomingId ? { groomingQueueId: initialGroomingId } : {}),
+          ...(initialOpdId ? { opdRecordId: initialOpdId } : {}),
           line_items: cart.map((it) => ({
             item_name: it.name,
             quantity: it.quantity,
             total_money: it.price * it.quantity,
           })),
         });
+        if (initialGroomingId) {
+          await updateDoc(doc(db, "grooming_queues", initialGroomingId), {
+            receiptNumber,
+            paid: true,
+          });
+          queryClient.invalidateQueries({ queryKey: ["groomingQueues"] });
+        }
+        if (initialOpdId) {
+          await updateDoc(doc(db, "opd_records", initialOpdId), {
+            receiptNumber,
+          });
+          queryClient.invalidateQueries({ queryKey: ["opdRecords"] });
+        }
       }
 
       // Refresh sales & dashboard caches
@@ -509,19 +534,34 @@ function PosContent() {
                   </label>
                   {selectedPet ? (
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between bg-blue-50/70 border border-blue-200 rounded-xl px-3 py-2">
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-blue-900 truncate">
-                            น้อง: {selectedPet.name} ({selectedPet.species})
-                          </p>
-                          <p className="text-[11px] text-blue-600 truncate">
-                            เจ้าของ: {selectedPet.ownerName}
-                          </p>
+                      <div className="flex items-center justify-between gap-2.5 bg-blue-50/70 border border-blue-200 rounded-xl px-3 py-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {selectedPet.imageUrl ? (
+                            <img
+                              src={selectedPet.imageUrl}
+                              alt={selectedPet.name}
+                              className="w-9 h-9 rounded-full object-cover border border-blue-200 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-9 h-9 rounded-full bg-white text-blue-600 border border-blue-200 flex items-center justify-center text-sm shrink-0">
+                              {selectedPet.species === "แมว" ? "🐱" : "🐶"}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-blue-900 truncate">
+                              น้อง: {selectedPet.name} ({selectedPet.species}
+                              {selectedPet.breed ? ` • ${selectedPet.breed}` : ""})
+                            </p>
+                            <p className="text-[11px] text-blue-600 truncate">
+                              เจ้าของ: {selectedPet.ownerName}
+                              {selectedPet.ownerPhone ? ` • ${selectedPet.ownerPhone}` : ""}
+                            </p>
+                          </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => setSelectedPetId("")}
-                          className="p-1 text-blue-500 hover:bg-blue-100 rounded-lg"
+                          className="p-1 text-blue-500 hover:bg-blue-100 rounded-lg shrink-0"
                         >
                           <X size={14} />
                         </button>
@@ -590,7 +630,7 @@ function PosContent() {
                           <Search size={14} className="text-slate-400 shrink-0" />
                           <input
                             type="text"
-                            placeholder="ค้นหาชื่อสัตว์ หรือเจ้าของ..."
+                            placeholder="ค้นหาชื่อสัตว์, เจ้าของ หรือเบอร์โทร..."
                             value={petSearch}
                             onChange={(e) => {
                               setPetSearch(e.target.value);
@@ -614,10 +654,31 @@ function PosContent() {
                                   setIsPetDropdownOpen(false);
                                   setPetSearch("");
                                 }}
-                                className="w-full text-left px-3 py-2 border-b last:border-b-0 border-slate-100 hover:bg-mint-50/60"
+                                className="w-full text-left px-3 py-2 border-b last:border-b-0 border-slate-100 hover:bg-mint-50/60 flex items-center gap-2.5"
                               >
-                                <p className="text-xs font-semibold text-slate-900">{p.name}</p>
-                                <p className="text-[11px] text-slate-500">เจ้าของ: {p.ownerName}</p>
+                                {p.imageUrl ? (
+                                  <img
+                                    src={p.imageUrl}
+                                    alt={p.name}
+                                    className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-sm shrink-0">
+                                    {p.species === "แมว" ? "🐱" : "🐶"}
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-slate-900 truncate">
+                                    {p.name}{" "}
+                                    <span className="text-slate-400 font-normal">
+                                      ({p.species}{p.breed ? ` • ${p.breed}` : ""})
+                                    </span>
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 truncate">
+                                    เจ้าของ: {p.ownerName}
+                                    {p.ownerPhone ? ` • ${p.ownerPhone}` : ""}
+                                  </p>
+                                </div>
                               </button>
                             ))
                           ) : (

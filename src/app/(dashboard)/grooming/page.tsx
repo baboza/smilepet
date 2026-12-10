@@ -102,6 +102,7 @@ export default function GroomingPage() {
         ownerPhone: owner?.phone || "",
         ownerId: owner?.id || null,
         status: data.status || "รอดำเนินการ",
+        receiptNumber: data.receiptNumber || "",
         time: bookingDate,
         isTodayQueue: bookingDate === todayStr,
         dateObj: validDate,
@@ -440,13 +441,18 @@ export default function GroomingPage() {
                               <Check size={13} /> เสร็จสิ้น
                             </button>
                           )}
-                          {q.status === "เสร็จแล้ว" && q.petId && (
+                          {q.status === "เสร็จแล้ว" && q.petId && !q.receiptNumber && (
                             <Link
-                              href={`/pos?petId=${q.petId}`}
+                              href={`/pos?petId=${q.petId}&groomingId=${q.id}`}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-600 hover:text-white transition-colors"
                             >
                               <ShoppingCart size={12} /> คิดเงิน
                             </Link>
+                          )}
+                          {q.receiptNumber && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200">
+                              จ่ายแล้ว #{q.receiptNumber}
+                            </span>
                           )}
                           <Link
                             href={q.ownerId ? `/patients/${q.ownerId}` : "/patients"}

@@ -90,6 +90,14 @@ const fetchOwnerProfile = async (id: string) => {
           getDocs(query(collection(db, "gs_records"), where("petId", "==", petId))),
         ]);
 
+      const receiptsByNumber = new Map<string, { id: string; data: any }>();
+      receiptSnap.docs.forEach((d) => {
+        const receipt = d.data();
+        const key = String(receipt.receipt_number || d.id);
+        receiptsByNumber.set(key, { id: d.id, data: receipt });
+      });
+      const usedReceiptDocIds = new Set<string>();
+
       opdSnap.docs.forEach((d) => {
         const opd = d.data();
         let opdDate = opd.date;
@@ -100,12 +108,17 @@ const fetchOwnerProfile = async (id: string) => {
             minute: "2-digit",
           })}`;
         }
+        const matchedReceipt = opd.receiptNumber
+          ? receiptsByNumber.get(String(opd.receiptNumber))
+          : undefined;
+        if (matchedReceipt) usedReceiptDocIds.add(matchedReceipt.id);
+
         history.push({
           id: d.id,
           category: "OPD",
           date: opdDate,
           title: opd.treatmentType || "ประวัติการรักษา (OPD)",
-          details: opd,
+          details: matchedReceipt ? { ...opd, linkedBill: matchedReceipt.data } : opd,
         });
       });
 
@@ -122,12 +135,28 @@ const fetchOwnerProfile = async (id: string) => {
 
       groomSnap.docs.forEach((d) => {
         const groom = d.data();
+        const matchedReceipt = groom.receiptNumber
+          ? receiptsByNumber.get(String(groom.receiptNumber))
+          : undefined;
+        if (matchedReceipt) usedReceiptDocIds.add(matchedReceipt.id);
+
+        const serviceList = groom.services
+          ? Object.entries(groom.services)
+              .filter(([, v]) => v === true)
+              .map(([k]) => k)
+          : [];
+        const groomTitle =
+          groom.serviceType ||
+          (serviceList.length > 0 ? `อาบน้ำตัดขน (${serviceList.join(", ")})` : "คิวอาบน้ำตัดขน");
+
         history.push({
           id: d.id,
           category: "อาบน้ำตัดขน",
           date: groom.bookingDate,
-          title: "คิวอาบน้ำตัดขน",
-          details: groom,
+          title: matchedReceipt
+            ? `${groomTitle} • บิล #${matchedReceipt.data.receipt_number}`
+            : groomTitle,
+          details: matchedReceipt ? { ...groom, linkedBill: matchedReceipt.data } : groom,
         });
       });
 
@@ -143,7 +172,15 @@ const fetchOwnerProfile = async (id: string) => {
       });
 
       receiptSnap.docs.forEach((d) => {
+        if (usedReceiptDocIds.has(d.id)) return;
         const receipt = d.data();
+        if (receipt.opdRecordId || receipt.groomingQueueId) {
+          const hasOpd = receipt.opdRecordId && opdSnap.docs.some((o) => o.id === receipt.opdRecordId);
+          const hasGroom =
+            receipt.groomingQueueId &&
+            groomSnap.docs.some((g) => g.id === receipt.groomingQueueId);
+          if (hasOpd || hasGroom) return;
+        }
         const rDate = receipt.receipt_date || receipt.linkedAt;
         let dateStr = "";
         if (rDate) {
@@ -469,6 +506,11 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
   const filteredHistory = useMemo(() => {
     if (!activePet) return [];
     if (categoryFilter === "ทั้งหมด") return activePet.history;
+    if (categoryFilter === "OPD") {
+      return activePet.history.filter(
+        (h: any) => h.category === "OPD" || h.category === "ชำระเงิน"
+      );
+    }
     return activePet.history.filter((h: any) => h.category === categoryFilter);
   }, [activePet, categoryFilter]);
 
@@ -1085,6 +1127,76 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
                                       </div>
                                     </div>
                                   )}
+                                {record.details.linkedBill && (
+                                  <div className="pt-2 mt-2 border-t border-blue-200/60 space-y-1.5">
+                                    <div className="flex items-center justify-between">
+                                      <span className="font-bold text-emerald-700">
+                                        บิลที่เชื่อมไว้ #{record.details.linkedBill.receipt_number}
+                                      </span>
+                                      <button
+                                        onClick={() => setSelectedReceipt(record.details.linkedBill)}
+                                        className="text-xs font-semibold text-emerald-700 hover:underline"
+                                      >
+                                        ดูรายการในบิล (฿
+                                        {Number(record.details.linkedBill.total_money || 0).toLocaleString()})
+                                      </button>
+                                    </div>
+                                    {Array.isArray(record.details.linkedBill.line_items) &&
+                                      record.details.linkedBill.line_items.length > 0 && (
+                                        <div className="bg-white/80 rounded-lg border border-emerald-100 divide-y divide-emerald-50">
+                                          {record.details.linkedBill.line_items.map((it: any, idx: number) => (
+                                            <div
+                                              key={idx}
+                                              className="flex items-center justify-between gap-2 px-2.5 py-1 text-xs"
+                                            >
+                                              <span className="text-slate-700 truncate">
+                                                {it.item_name || it.name || "รายการ"}
+                                                {(it.quantity || 1) > 1 ? ` x${it.quantity}` : ""}
+                                              </span>
+                                              <span className="text-slate-600 font-semibold tabular-nums shrink-0">
+                                                ฿{Number(it.total_money ?? (it.price || 0) * (it.quantity || 1)).toLocaleString()}
+                                              </span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {record.category === "อาบน้ำตัดขน" && record.details.linkedBill && (
+                              <div className="space-y-1.5">
+                                {Array.isArray(record.details.linkedBill.line_items) &&
+                                  record.details.linkedBill.line_items.length > 0 && (
+                                    <div className="bg-white/80 rounded-lg border border-emerald-100 divide-y divide-emerald-50">
+                                      {record.details.linkedBill.line_items.map((it: any, idx: number) => (
+                                        <div
+                                          key={idx}
+                                          className="flex items-center justify-between gap-2 px-2.5 py-1 text-xs"
+                                        >
+                                          <span className="text-slate-700 truncate">
+                                            {it.item_name || it.name || "รายการ"}
+                                            {(it.quantity || 1) > 1 ? ` x${it.quantity}` : ""}
+                                          </span>
+                                          <span className="text-slate-600 font-semibold tabular-nums shrink-0">
+                                            ฿{Number(it.total_money ?? (it.price || 0) * (it.quantity || 1)).toLocaleString()}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                <div className="flex items-center justify-between">
+                                  <span className="font-bold text-emerald-700 tabular-nums text-xs">
+                                    ชำระแล้ว ฿{Number(record.details.linkedBill.total_money || 0).toLocaleString()}
+                                  </span>
+                                  <button
+                                    onClick={() => setSelectedReceipt(record.details.linkedBill)}
+                                    className="text-xs font-semibold text-emerald-700 hover:underline"
+                                  >
+                                    ดูรายการในบิล
+                                  </button>
+                                </div>
                               </div>
                             )}
 
@@ -1142,16 +1254,66 @@ export default function OwnerProfilePage({ params }: { params: Promise<{ id: str
                             )}
 
                             {record.category === "ชำระเงิน" && (
-                              <div className="flex items-center justify-between">
-                                <span className="font-bold text-emerald-700 tabular-nums text-sm">
-                                  ฿{Number(record.details.total_money || 0).toLocaleString()}
-                                </span>
-                                <button
-                                  onClick={() => setSelectedReceipt(record.details)}
-                                  className="text-xs font-semibold text-emerald-700 hover:underline"
-                                >
-                                  ดูรายการในบิล
-                                </button>
+                              <div className="space-y-2">
+                                {Array.isArray(record.details.line_items) &&
+                                  record.details.line_items.length > 0 && (
+                                    <div className="bg-white/80 rounded-lg border border-emerald-100 divide-y divide-emerald-50">
+                                      {record.details.line_items.map((it: any, idx: number) => {
+                                        const itemName = it.item_name || it.name || "รายการ";
+                                        const qty = it.quantity || 1;
+                                        const itemTotal =
+                                          it.total_money ?? (it.price || 0) * qty;
+                                        return (
+                                          <div
+                                            key={idx}
+                                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs"
+                                          >
+                                            <span className="text-slate-700 font-medium truncate">
+                                              {itemName}
+                                              {qty > 1 && (
+                                                <span className="text-slate-400 ml-1">x{qty}</span>
+                                              )}
+                                            </span>
+                                            <span className="text-slate-600 font-semibold tabular-nums shrink-0">
+                                              ฿{Number(itemTotal || 0).toLocaleString()}
+                                            </span>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                  <span className="font-bold text-emerald-700 tabular-nums text-sm">
+                                    รวม ฿{Number(record.details.total_money || 0).toLocaleString()}
+                                  </span>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {Array.isArray(record.details.line_items) &&
+                                      record.details.line_items.some((it: any) =>
+                                        /วัคซีน|พิษสุนัขบ้า|รวมแมว|รวมสุนัข|ลิวคีเมีย|fiv|felv|rabies|เห็บ|หมัด|พยาธิ|nexgard|bravecto|revolution|simparica|advocate|broadline|frontline|drontal/i.test(
+                                          it.item_name || it.name || ""
+                                        )
+                                      ) && (
+                                        <Link
+                                          href={`/appointments/new?petId=${activePet?.id || ""}`}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors"
+                                        >
+                                          ลงนัดวัคซีน/ปรสิต
+                                        </Link>
+                                      )}
+                                    <Link
+                                      href={`/opd/new?petId=${activePet?.id || ""}&receipt=${record.details.receipt_number}`}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition-colors"
+                                    >
+                                      เติมบันทึก OPD / ผลแล็บ
+                                    </Link>
+                                    <button
+                                      onClick={() => setSelectedReceipt(record.details)}
+                                      className="text-xs font-semibold text-emerald-700 hover:underline"
+                                    >
+                                      ดูรายการในบิล
+                                    </button>
+                                  </div>
+                                </div>
                               </div>
                             )}
 

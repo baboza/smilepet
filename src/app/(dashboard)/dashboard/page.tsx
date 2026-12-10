@@ -128,6 +128,7 @@ const fetchDashboardOperational = async () => {
     vacDueSnap,
     paraDueSnap,
     gsDocs,
+    billSnap,
   ] = await Promise.all([
     getCountFromServer(query(collection(db, "opd_records"), where("createdAt", ">=", todayStart))),
     getCountFromServer(query(collection(db, "appointments"), where("date", "==", todayStr))),
@@ -159,6 +160,7 @@ const fetchDashboardOperational = async () => {
       )
     ),
     getDocs(query(collection(db, "gs_records"), where("date", ">=", sevenDaysAgoStr))),
+    getDocs(collection(db, "linked_receipts")),
   ]);
 
   const extractDayMonth = (data: any, dateField = "date") => {
@@ -219,9 +221,29 @@ const fetchDashboardOperational = async () => {
     .filter((g) => g.date === todayStr)
     .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
 
+  const rawOpdsToday = opdDocs.docs
+    .map((d) => ({ id: d.id, ...(d.data() as any) }))
+    .filter((o) => (o.createdAt || "") >= todayStart)
+    .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+
+  const opdReceiptNumbers = new Set(
+    rawOpdsToday.map((o) => String(o.receiptNumber || "")).filter(Boolean)
+  );
+
+  const rawBillsToday = billSnap.docs
+    .map((d) => ({ id: d.id, ...(d.data() as any) }))
+    .filter((b) => {
+      const dt = b.receipt_date || b.linkedAt || "";
+      if (dt < todayStart) return false;
+      const rNo = String(b.receipt_number || b.id);
+      if (b.opdRecordId || b.groomingQueueId || opdReceiptNumbers.has(rNo)) return false;
+      return true;
+    })
+    .sort((a, b) => (b.receipt_date || b.linkedAt || "").localeCompare(a.receipt_date || a.linkedAt || ""));
+
   return {
     counts: {
-      patientsToday: opdCountSnap.data().count + rawGsToday.length,
+      patientsToday: opdCountSnap.data().count + rawGsToday.length + rawBillsToday.length,
       appointmentsToday: aptCountSnap.data().count,
       boarding: boardingCountSnap.data().count,
       grooming: groomingCountSnap.data().count,
@@ -233,11 +255,9 @@ const fetchDashboardOperational = async () => {
     rawAdmits: admitActiveSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
     rawBoardings: boardingActiveSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
     rawGroomings: groomingTodaySnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
-    rawOpdsToday: opdDocs.docs
-      .map((d) => ({ id: d.id, ...(d.data() as any) }))
-      .filter((o) => (o.createdAt || "") >= todayStart)
-      .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "")),
+    rawOpdsToday,
     rawGsToday,
+    rawBillsToday,
     rawDueReminders: [
       ...vacDueSnap.docs.map((d) => ({
         id: `vac-${d.id}`,
@@ -445,6 +465,7 @@ export default function DashboardPage() {
     const unsubscribers = [
       listenCollection("opd_records", scheduleOpsRefresh),
       listenCollection("gs_records", scheduleOpsRefresh),
+      listenCollection("linked_receipts", scheduleOpsRefresh),
       listenCollection("appointments", scheduleOpsRefresh),
       listenCollection("hotel_bookings", scheduleOpsRefresh),
       listenCollection("grooming_queues", scheduleOpsRefresh),
@@ -656,7 +677,36 @@ export default function DashboardPage() {
       };
     });
 
-    const combinedOpdsToday = [...opdsToday, ...gsToday];
+    const billsToday = (ops.rawBillsToday || []).map((b: any) => {
+      const pet = directory.petsMap.get(b.petId);
+      const owner = pet ? directory.ownersMap.get(pet.ownerId) : undefined;
+      const lineItems = Array.isArray(b.line_items) ? b.line_items : [];
+      const itemsSummary = lineItems
+        .map((it: any) => {
+          const name = it.item_name || it.name || "รายการ";
+          const qty = it.quantity || 1;
+          return qty > 1 ? `${name} x${qty}` : name;
+        })
+        .join(", ");
+      const dt = b.receipt_date || b.linkedAt;
+      const timeStr = dt
+        ? new Date(dt).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })
+        : "-";
+      return {
+        id: `bill-${b.id}`,
+        isBill: true,
+        petName: pet?.name || b.petName || "ไม่ทราบชื่อ",
+        petSpecies: pet?.species || b.petSpecies || "สุนัข",
+        petImageUrl: pet?.imageUrl || pet?.photoUrl || null,
+        ownerName: owner?.name || b.ownerName || "ไม่ทราบ",
+        ownerId: owner?.id || b.ownerId || null,
+        title: `บิล #${b.receipt_number || b.id}`,
+        summary: itemsSummary || `฿${Number(b.total_money || 0).toLocaleString()}`,
+        time: timeStr,
+      };
+    });
+
+    const combinedOpdsToday = [...opdsToday, ...gsToday, ...billsToday];
 
     const reminders = (ops.rawDueReminders || [])
       .filter((r: any) => {
@@ -1092,6 +1142,11 @@ export default function DashboardPage() {
                               GS
                             </span>
                           )}
+                          {o.isBill && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded shrink-0">
+                              บิล
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-slate-500 truncate">
                           {o.ownerName} • {o.title} ({o.summary})
@@ -1102,7 +1157,9 @@ export default function DashboardPage() {
                       className={`shrink-0 text-xs font-semibold px-2.5 py-1 rounded-lg tabular-nums ${
                         o.isGs
                           ? "text-purple-700 bg-purple-50"
-                          : "text-blue-700 bg-blue-50"
+                          : o.isBill
+                            ? "text-emerald-700 bg-emerald-50"
+                            : "text-blue-700 bg-blue-50"
                       }`}
                     >
                       {o.time}

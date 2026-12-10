@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { collection, addDoc } from "firebase/firestore";
+import { collection, addDoc, doc, updateDoc, getDocs, query, where } from "firebase/firestore";
 import {
   ArrowLeft,
   Save,
@@ -65,11 +65,13 @@ function OpdFormContent() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const initialPetId = searchParams.get("petId") || "";
+  const linkedReceiptNumber = searchParams.get("receipt") || "";
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadProgressText, setUploadProgressText] = useState("");
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [savedPetId, setSavedPetId] = useState("");
+  const [savedOpdId, setSavedOpdId] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
@@ -219,14 +221,42 @@ function OpdFormContent() {
         );
       }
 
+      let effectiveReceiptNumber = linkedReceiptNumber;
+      if (!effectiveReceiptNumber) {
+        const todayBkk = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(now);
+        const billsSnap = await getDocs(
+          query(collection(db, "linked_receipts"), where("petId", "==", data.petId))
+        );
+        const sameDayUnlinked = billsSnap.docs.find((d) => {
+          const b = d.data();
+          if (b.opdRecordId || b.groomingQueueId) return false;
+          const bIso = b.receipt_date || b.linkedAt;
+          if (!bIso) return false;
+          const bDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(
+            new Date(bIso)
+          );
+          return bDate === todayBkk;
+        });
+        if (sameDayUnlinked) {
+          effectiveReceiptNumber = sameDayUnlinked.data().receipt_number || sameDayUnlinked.id;
+        }
+      }
+
       setUploadProgressText("กำลังบันทึกข้อมูล OPD...");
-      await addDoc(collection(db, "opd_records"), {
+      const opdRef = await addDoc(collection(db, "opd_records"), {
         ...data,
         attachments: uploadedAttachments,
         doctorId: user?.uid || "unknown",
         date: now.toISOString().split("T")[0],
         createdAt: now.toISOString(),
+        ...(effectiveReceiptNumber ? { receiptNumber: effectiveReceiptNumber } : {}),
       });
+
+      if (effectiveReceiptNumber) {
+        await updateDoc(doc(db, "linked_receipts", effectiveReceiptNumber), {
+          opdRecordId: opdRef.id,
+        });
+      }
 
       if (data.nextAppointmentDate) {
         await addDoc(collection(db, "appointments"), {
@@ -248,6 +278,7 @@ function OpdFormContent() {
       }
 
       setSavedPetId(data.petId);
+      setSavedOpdId(opdRef.id);
       setShowSuccessModal(true);
     } catch (error) {
       console.error(error);
@@ -288,7 +319,14 @@ function OpdFormContent() {
         }
       />
 
-      <div className="w-full px-4 sm:px-6 lg:px-8 py-5">
+      <div className="w-full px-4 sm:px-6 lg:px-8 py-5 space-y-4">
+        {linkedReceiptNumber && (
+          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm text-emerald-800">
+            <span>
+              กำลังเติมบันทึกอาการ / การวินิจฉัย / ผลแล็บ เชื่อมกับบิล <strong>#{linkedReceiptNumber}</strong> (จะรวมเป็นการ์ดเดียวในประวัติสัตว์เลี้ยง)
+            </span>
+          </div>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Left Column (7 cols): Patient + CC + PE + Diagnosis */}
           <div className="lg:col-span-7 space-y-5">
@@ -748,6 +786,20 @@ function OpdFormContent() {
                 <ShoppingCart size={16} />
                 คิดเงินต่อ (POS)
               </button>
+              {!linkedReceiptNumber && savedPetId && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    router.push(
+                      `/pos?petId=${savedPetId}${savedOpdId ? `&opdId=${savedOpdId}` : ""}`
+                    )
+                  }
+                  className="w-full flex items-center justify-center gap-2 py-2.5 bg-emerald-600 text-white text-sm font-semibold rounded-xl hover:bg-emerald-700 transition-colors"
+                >
+                  <ShoppingCart size={16} />
+                  ส่งคิดเงิน (POS)
+                </button>
+              )}
               {selectedPet?.ownerId && (
                 <button
                   type="button"

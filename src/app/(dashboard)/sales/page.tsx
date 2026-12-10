@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { db } from "@/lib/firebase/config";
-import { collection, getDocs, doc, setDoc, deleteDoc } from "firebase/firestore";
+import { collection, getDocs, doc, setDoc, deleteDoc, query, where, updateDoc } from "firebase/firestore";
 
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchBar } from "@/components/ui/SearchBar";
@@ -402,6 +402,29 @@ export default function SalesPage() {
     try {
       const pet = petsList.find((p) => p.id === petId);
       if (!pet) return;
+
+      const receiptIso = receipt.created_at || new Date().toISOString();
+      const bkkDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(
+        new Date(receiptIso)
+      );
+
+      const [groomSnap, opdSnap] = await Promise.all([
+        getDocs(query(collection(db, "grooming_queues"), where("petId", "==", pet.id))),
+        getDocs(query(collection(db, "opd_records"), where("petId", "==", pet.id))),
+      ]);
+
+      const matchGroom = groomSnap.docs.find((d) => {
+        const g = d.data();
+        const gDate = g.bookingDate || (g.createdAt ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date(g.createdAt)) : "");
+        return gDate === bkkDate;
+      });
+
+      const matchOpd = opdSnap.docs.find((d) => {
+        const o = d.data();
+        const oDate = o.date || (o.createdAt ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date(o.createdAt)) : "");
+        return oDate === bkkDate;
+      });
+
       await setDoc(doc(db, "linked_receipts", receipt.receipt_number), {
         receipt_number: receipt.receipt_number,
         petId: pet.id,
@@ -410,10 +433,25 @@ export default function SalesPage() {
         ownerId: pet.ownerId || "",
         ownerName: pet.ownerName || "",
         linkedAt: new Date().toISOString(),
-        receipt_date: receipt.created_at || new Date().toISOString(),
+        receipt_date: receiptIso,
         total_money: receipt.total_money,
+        ...(matchGroom ? { groomingQueueId: matchGroom.id } : {}),
+        ...(matchOpd ? { opdRecordId: matchOpd.id } : {}),
         line_items: receipt.line_items || [],
       });
+
+      if (matchGroom) {
+        await updateDoc(doc(db, "grooming_queues", matchGroom.id), {
+          receiptNumber: receipt.receipt_number,
+          paid: true,
+        });
+      }
+      if (matchOpd) {
+        await updateDoc(doc(db, "opd_records", matchOpd.id), {
+          receiptNumber: receipt.receipt_number,
+        });
+      }
+
       refetchLinked();
     } catch (e) {
       console.error("Error linking pet:", e);
