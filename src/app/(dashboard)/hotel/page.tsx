@@ -171,7 +171,7 @@ export default function HotelPage() {
   return (
     <div className="min-h-screen bg-slate-50">
       <PageHeader
-        title="โรงแรมแมว (Cat Hotel)"
+        title="ฝากเลี้ยงแมว"
         subtitle="จัดการห้องพัก การเช็คอิน–เช็คเอาท์ และข้อมูลติดต่อเจ้าของ"
         actions={
           <Link
@@ -540,7 +540,7 @@ export default function HotelPage() {
         ) : (
           <div className="bg-white rounded-2xl border border-slate-200/80 py-14 text-center">
             <Home size={32} className="mx-auto text-slate-300 mb-2" />
-            <p className="text-sm font-semibold text-slate-600">ไม่พบรายการโรงแรมแมวในเงื่อนไขที่เลือก</p>
+            <p className="text-sm font-semibold text-slate-600">ไม่พบรายการฝากเลี้ยงแมวในเงื่อนไขที่เลือก</p>
           </div>
         )}
       </div>

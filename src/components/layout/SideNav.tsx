@@ -38,7 +38,7 @@ export const NAV_GROUPS = [
     items: [
       { label: "ตารางนัดหมาย", icon: CalendarDays, href: "/appointments" },
       { label: "อาบน้ำตัดขน", icon: Scissors, href: "/grooming" },
-      { label: "โรงแรมแมว", icon: Home, href: "/hotel" },
+      { label: "ฝากเลี้ยงแมว", icon: Home, href: "/hotel" },
       { label: "ผู้ป่วยใน (Admit)", icon: ClipboardList, href: "/admit" },
     ],
   },

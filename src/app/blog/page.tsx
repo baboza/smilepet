@@ -52,11 +52,11 @@ export default function PublicBlogPage() {
   }, [publishedPosts, search, category]);
 
   return (
-    <div className="min-h-screen bg-[#FDF8F5] flex flex-col">
-      <header className="bg-white border-b border-pink-100 sticky top-0 z-30">
+    <div className="min-h-screen bg-slate-50 flex flex-col">
+      <header className="bg-white/95 backdrop-blur-md border-b border-mint-100 sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <Link href="/" className="inline-flex items-center gap-2 text-sm font-bold text-[#4A3228]">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-pink-500 to-rose-500 text-white flex items-center justify-center">
+          <Link href="/" className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-mint-500 to-emerald-600 text-white flex items-center justify-center shadow-xs">
               <Stethoscope size={17} />
             </div>
             <span className="truncate">{site.clinicName}</span>
@@ -64,13 +64,13 @@ export default function PublicBlogPage() {
           <div className="flex items-center gap-2">
             <Link
               href="/"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#7C5A4B] hover:bg-pink-50"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-mint-50 hover:text-mint-700"
             >
               <ArrowLeft size={14} /> หน้าแรก
             </Link>
             <a
               href={`tel:${site.phone}`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-pink-500 to-rose-500 text-white"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-mint-600 to-emerald-600 hover:from-mint-700 hover:to-emerald-700 text-white shadow-xs"
             >
               <Phone size={13} /> {site.phone}
             </a>
@@ -103,8 +103,8 @@ export default function PublicBlogPage() {
                   onClick={() => setCategory(cat)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
                     category === cat
-                      ? "bg-[#5C3D2E] text-white"
-                      : "bg-white border border-pink-100 text-[#7C5A4B] hover:bg-pink-50"
+                      ? "bg-mint-600 text-white shadow-xs"
+                      : "bg-white border border-mint-100 text-slate-600 hover:bg-mint-50 hover:text-mint-700"
                   }`}
                 >
                   {cat}

@@ -46,13 +46,13 @@ export const DEFAULT_SITE_CONFIG: PublicSiteConfig = {
   phone: "092-620-9566",
   address: "ตำบลเกิ้ง อำเภอเมืองมหาสารคาม จังหวัดมหาสารคาม 44000",
   logoUrl: "",
-  openingHours: "เปิดให้บริการทุกวัน 09:00 – 20:00 น.",
+  openingHours: "จ.–พฤ. 17:00–21:00 น. • ส.–อา. 09:00–21:00 น. (หยุดวันศุกร์)",
   facebookUrl: "https://www.facebook.com/SmilePetClinicMahaSarakham",
   googleMapsUrl: "https://maps.app.goo.gl/6ZCukcdUVQAkdZip9",
   lineOaUrl: "",
   heroTitle: "ดูแลน้องหมา น้องแมว ด้วยหัวใจและมาตรฐานสัตวแพทย์",
   heroSubtitle:
-    "คลินิกสมายล์เพ็ทรักษาสัตว์ มหาสารคาม ให้บริการตรวจรักษาโรคทั่วไป วัคซีน ตรวจเลือด ผ่าตัดทำหมัน อาบน้ำตัดขน และโรงแรมแมวครบวงจร",
+    "คลินิกสมายล์เพ็ทรักษาสัตว์ มหาสารคาม ให้บริการตรวจรักษาโรคทั่วไป วัคซีน ตรวจเลือด ผ่าตัดทำหมัน อาบน้ำตัดขน และฝากเลี้ยงแมวครบวงจร",
 };
 
 export const DEFAULT_SERVICES: Omit<CmsService, "id">[] = [
@@ -97,7 +97,7 @@ export const DEFAULT_SERVICES: Omit<CmsService, "id">[] = [
     active: true,
   },
   {
-    title: "โรงแรมแมว (Cat Hotel)",
+    title: "ฝากเลี้ยงแมว",
     description:
       "ห้องพักปรับอากาศสะอาด ปลอดภัย แยกโซนเฉพาะน้องแมว มีทีมงานดูแลใกล้ชิดและรายงานอาการทุกวัน",
     priceText: "เริ่มต้น 300 บาท/คืน",

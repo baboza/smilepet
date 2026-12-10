@@ -869,7 +869,7 @@ export default function DashboardPage() {
               onClick={() => router.push("/grooming")}
             />
             <StatCard
-              title="โรงแรมแมว (เข้าพัก)"
+              title="ฝากเลี้ยงแมว (เข้าพัก)"
               value={opsLoading ? "-" : ops?.counts.boarding ?? 0}
               subtitle={
                 agenda.alerts.dueCheckoutToday > 0

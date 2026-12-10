@@ -147,7 +147,7 @@ export default function MarketingAnalyticsPage() {
     const serviceComparison = [
       { key: "opd", name: "ตรวจรักษา (OPD)", ...opdStat },
       { key: "grooming", name: "อาบน้ำตัดขน", ...groomStat },
-      { key: "hotel", name: "โรงแรมแมว", ...hotelStat },
+      { key: "hotel", name: "ฝากเลี้ยงแมว", ...hotelStat },
       { key: "vaccine", name: "วัคซีน", ...vacStat },
       { key: "parasite", name: "กำจัดปรสิต", ...paraStat },
       { key: "newPets", name: "สัตว์ป่วยใหม่", ...newPetsStat },
@@ -442,9 +442,9 @@ export default function MarketingAnalyticsPage() {
       recommendations.push({
         id: "hotel-upsell",
         priority: "medium",
-        title: `โอกาสเพิ่มยอดโรงแรมแมว (มีฐานน้องแมวในระบบ ${totalCatOwners} ตัว)`,
+        title: `โอกาสเพิ่มยอดฝากเลี้ยงแมว (มีฐานน้องแมวในระบบ ${totalCatOwners} ตัว)`,
         detail: `30 วันล่าสุดมีการเข้าพัก ${hotelStat.current} ครั้ง แนะนำทำแพ็กเกจฝากเลี้ยงช่วงวันหยุดยาว/เสาร์-อาทิตย์ ส่งให้กลุ่มเจ้าของแมวในระบบ`,
-        actionLabel: "ดูโรงแรมแมว",
+        actionLabel: "ดูฝากเลี้ยงแมว",
         actionHref: "/hotel",
       });
     }

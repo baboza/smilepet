@@ -872,7 +872,7 @@ export default function CmsAdminPage() {
                     <option value="microscope">แล็บ / X-Ray</option>
                     <option value="syringe">วัคซีน / ปรสิต</option>
                     <option value="scissors">อาบน้ำตัดขน</option>
-                    <option value="home">โรงแรมแมว</option>
+                    <option value="home">ฝากเลี้ยงแมว</option>
                     <option value="heart">ผู้ป่วยใน (Admit)</option>
                   </select>
                 </div>

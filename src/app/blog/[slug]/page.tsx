@@ -35,18 +35,18 @@ export default function BlogPostDetailPage({
   );
 
   return (
-    <div className="min-h-screen bg-[#FDF8F5] flex flex-col">
-      <header className="bg-white border-b border-pink-100 sticky top-0 z-30">
+    <div className="min-h-screen bg-slate-50 flex flex-col">
+      <header className="bg-white/95 backdrop-blur-md border-b border-mint-100 sticky top-0 z-30">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <Link href="/" className="inline-flex items-center gap-2 text-sm font-bold text-[#4A3228]">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-pink-500 to-rose-500 text-white flex items-center justify-center">
+          <Link href="/" className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-mint-500 to-emerald-600 text-white flex items-center justify-center shadow-xs">
               <Stethoscope size={17} />
             </div>
             <span className="truncate">{site.clinicName}</span>
           </Link>
           <Link
             href="/blog"
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#7C5A4B] hover:bg-pink-50"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-mint-50 hover:text-mint-700"
           >
             <ArrowLeft size={14} /> บทความทั้งหมด
           </Link>
@@ -99,19 +99,19 @@ export default function BlogPostDetailPage({
               </div>
 
               {/* Clinic Contact CTA Box */}
-              <div className="mt-8 p-6 rounded-2xl bg-[#FFF5F7] border border-pink-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="mt-8 p-6 rounded-2xl bg-mint-50 border border-mint-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <p className="font-bold text-[#4A3228] text-base">
+                  <p className="font-bold text-slate-900 text-base">
                     ต้องการปรึกษาสัตวแพทย์เพิ่มเติม?
                   </p>
-                  <p className="text-xs text-[#7C5A4B] mt-0.5">
+                  <p className="text-xs text-slate-600 mt-0.5">
                     {site.clinicName} • {site.openingHours}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <a
                     href={`tel:${site.phone}`}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 text-white text-xs font-bold"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-mint-600 to-emerald-600 hover:from-mint-700 hover:to-emerald-700 text-white text-xs font-bold shadow-xs"
                   >
                     <Phone size={14} /> โทร {site.phone}
                   </a>
@@ -119,7 +119,7 @@ export default function BlogPostDetailPage({
                     href={site.facebookUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#5C3D2E] hover:bg-[#4A3228] text-white text-xs font-bold"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs"
                   >
                     <MessageCircle size={14} /> แชต Facebook
                   </a>

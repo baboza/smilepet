@@ -275,7 +275,7 @@ export default function ReportsPage() {
       casesData: [
         { label: "OPD (ตรวจรักษา)", amount: opdAmount, color: "bg-blue-500", percent: totalCases ? (opdAmount / totalCases) * 100 : 0 },
         { label: "Grooming (อาบน้ำตัดขน)", amount: groomingAmount, color: "bg-purple-500", percent: totalCases ? (groomingAmount / totalCases) * 100 : 0 },
-        { label: "Cat Hotel (โรงแรมแมว)", amount: hotelAmount, color: "bg-orange-500", percent: totalCases ? (hotelAmount / totalCases) * 100 : 0 },
+        { label: "ฝากเลี้ยงแมว", amount: hotelAmount, color: "bg-orange-500", percent: totalCases ? (hotelAmount / totalCases) * 100 : 0 },
       ],
       paymentData: Object.entries(paymentMethods)
         .map(([name, value]) => ({

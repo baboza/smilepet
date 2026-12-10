@@ -279,7 +279,7 @@ export default function NewAdmitPage() {
                   <Home size={18} className="text-orange-500" />
                   <div>
                     <h2 className="font-bold text-gray-900 text-sm">เชื่อมรายการฝากเลี้ยง (คิดค่าฝาก)</h2>
-                    <p className="text-xs text-gray-500">สร้าง/เชื่อมรายการในหน้าโรงแรมแมวเพื่อคิดค่าฝากเลี้ยงและบันทึกอาการรายวัน</p>
+                    <p className="text-xs text-gray-500">สร้าง/เชื่อมรายการในหน้าฝากเลี้ยงแมวเพื่อคิดค่าฝากเลี้ยงและบันทึกอาการรายวัน</p>
                   </div>
                 </div>
                 <input
