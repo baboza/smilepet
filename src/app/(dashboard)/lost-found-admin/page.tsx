@@ -7,6 +7,7 @@ import {
   collection,
   getDocs,
   addDoc,
+  setDoc,
   updateDoc,
   deleteDoc,
   doc,
@@ -40,6 +41,12 @@ import {
   Cat,
   Dog,
   Bird,
+  Users,
+  ShieldCheck,
+  Ban,
+  UserCheck,
+  Mail,
+  FileText,
 } from "lucide-react";
 
 import { db } from "@/lib/firebase/config";
@@ -55,14 +62,24 @@ import {
   getPetHeroRank,
   type LostFoundPost,
   type LostFoundSighting,
+  type LostFoundUserProfile,
   type PetHeroProfile,
 } from "@/lib/lostFoundUtils";
 
 type LostFoundType = "lost" | "found";
 type PetSpecies = "สุนัข" | "แมว" | "นก" | "อื่นๆ";
 
+interface MergedAdminUser extends LostFoundUserProfile {
+  postCount: number;
+  activePostCount: number;
+  reunitedCount: number;
+  heroPoints: number;
+  isSavedDoc: boolean;
+}
+
 const QUERY_KEY_ADMIN_POSTS = ["admin-lost-found-posts"] as const;
 const QUERY_KEY_ADMIN_HEROES = ["admin-pet-heroes"] as const;
+const QUERY_KEY_ADMIN_USERS = ["admin-lost-found-users"] as const;
 
 async function fetchAdminLostFoundPosts(): Promise<LostFoundPost[]> {
   const snap = await getDocs(
@@ -78,9 +95,21 @@ async function fetchAdminPetHeroes(): Promise<PetHeroProfile[]> {
   return snap.docs.map((d) => ({ uid: d.id, ...(d.data() as any) }) as PetHeroProfile);
 }
 
+async function fetchAdminLostFoundUsers(): Promise<LostFoundUserProfile[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, "lost_found_users"), orderBy("lastLoginAt", "desc"), limit(300))
+    );
+    return snap.docs.map((d) => ({ uid: d.id, ...(d.data() as any) }) as LostFoundUserProfile);
+  } catch (err) {
+    console.warn("fetchAdminLostFoundUsers fallback:", err);
+    return [];
+  }
+}
+
 export default function LostFoundAdminPage() {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<"posts" | "heroes">("posts");
+  const [activeTab, setActiveTab] = useState<"posts" | "users" | "heroes">("posts");
 
   // Queries
   const {
@@ -98,6 +127,18 @@ export default function LostFoundAdminPage() {
     queryFn: fetchAdminPetHeroes,
     staleTime: 1000 * 60 * 2,
   });
+
+  const { data: savedUsers = [], isLoading: loadingUsers } = useQuery({
+    queryKey: QUERY_KEY_ADMIN_USERS,
+    queryFn: fetchAdminLostFoundUsers,
+    staleTime: 1000 * 60 * 2,
+  });
+
+  // User Filters
+  const [userSearchTerm, setUserSearchTerm] = useState("");
+  const [userStatusFilter, setUserStatusFilter] = useState<
+    "all" | "active" | "suspended" | "verified_volunteer"
+  >("all");
 
   // Filters
   const [searchTerm, setSearchTerm] = useState("");
@@ -158,6 +199,7 @@ export default function LostFoundAdminPage() {
         p.location,
         p.contactName,
         p.contactPhone,
+        p.authorUid,
         p.details,
       ]
         .filter(Boolean)
@@ -167,9 +209,100 @@ export default function LostFoundAdminPage() {
     });
   }, [posts, searchTerm, statusFilter, speciesFilter, provinceFilter]);
 
+  const mergedUsers = useMemo<MergedAdminUser[]>(() => {
+    const map = new Map<string, MergedAdminUser>();
+
+    for (const u of savedUsers) {
+      map.set(u.uid, {
+        ...u,
+        displayName: u.displayName || u.email || "ผู้ใช้งาน",
+        status: u.status || "active",
+        role: u.role || "member",
+        postCount: 0,
+        activePostCount: 0,
+        reunitedCount: 0,
+        heroPoints: 0,
+        isSavedDoc: true,
+      });
+    }
+
+    for (const p of posts) {
+      if (!p.authorUid) continue;
+      const existing = map.get(p.authorUid);
+      if (existing) {
+        existing.postCount += 1;
+        if (p.status === "reunited") existing.reunitedCount += 1;
+        else existing.activePostCount += 1;
+        if (!existing.phone && p.contactPhone) existing.phone = p.contactPhone;
+        if (existing.displayName === "ผู้ใช้งาน" && p.contactName) {
+          existing.displayName = p.contactName;
+        }
+        if (!existing.lastLoginAt && p.createdAt) existing.lastLoginAt = p.createdAt;
+      } else {
+        map.set(p.authorUid, {
+          uid: p.authorUid,
+          displayName: p.contactName || "ผู้แจ้งประกาศ",
+          phone: p.contactPhone || "",
+          role: "member",
+          status: "active",
+          lastLoginAt: p.createdAt,
+          postCount: 1,
+          activePostCount: p.status === "reunited" ? 0 : 1,
+          reunitedCount: p.status === "reunited" ? 1 : 0,
+          heroPoints: 0,
+          isSavedDoc: false,
+        });
+      }
+    }
+
+    for (const h of heroes) {
+      const existing = map.get(h.uid);
+      if (existing) {
+        existing.heroPoints = h.points || 0;
+        if (!existing.photoURL && h.photoURL) existing.photoURL = h.photoURL;
+      } else {
+        map.set(h.uid, {
+          uid: h.uid,
+          displayName: h.displayName || "Pet Hero",
+          photoURL: h.photoURL,
+          role: "member",
+          status: "active",
+          lastLoginAt: h.updatedAt,
+          postCount: 0,
+          activePostCount: 0,
+          reunitedCount: h.reunitedCount || 0,
+          heroPoints: h.points || 0,
+          isSavedDoc: false,
+        });
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      const ta = a.lastLoginAt || "";
+      const tb = b.lastLoginAt || "";
+      return tb.localeCompare(ta);
+    });
+  }, [savedUsers, posts, heroes]);
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearchTerm.trim().toLowerCase();
+    return mergedUsers.filter((u) => {
+      if (userStatusFilter === "active" && u.status === "suspended") return false;
+      if (userStatusFilter === "suspended" && u.status !== "suspended") return false;
+      if (userStatusFilter === "verified_volunteer" && u.role !== "verified_volunteer") return false;
+      if (!q) return true;
+      const hay = [u.displayName, u.email, u.phone, u.uid, u.note, u.banReason]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [mergedUsers, userSearchTerm, userStatusFilter]);
+
   const handleRefresh = () => {
     queryClient.invalidateQueries({ queryKey: QUERY_KEY_ADMIN_POSTS });
     queryClient.invalidateQueries({ queryKey: QUERY_KEY_ADMIN_HEROES });
+    queryClient.invalidateQueries({ queryKey: QUERY_KEY_ADMIN_USERS });
   };
 
   const openDetailModal = async (post: LostFoundPost) => {
@@ -408,6 +541,122 @@ export default function LostFoundAdminPage() {
     }
   };
 
+  const handleToggleSuspendUser = async (user: MergedAdminUser) => {
+    const isSuspending = user.status !== "suspended";
+    let banReason = "";
+    if (isSuspending) {
+      const input = window.prompt(
+        `ระบุเหตุผลในการระงับบัญชี "${user.displayName}" (เว้นว่างได้):`,
+        user.banReason || "ลงประกาศสแปมหรือไม่เหมาะสม"
+      );
+      if (input === null) return;
+      banReason = input.trim();
+    } else {
+      if (!window.confirm(`ปลดระงับการใช้งานให้ "${user.displayName}"?`)) return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextStatus: "active" | "suspended" = isSuspending ? "suspended" : "active";
+    try {
+      await setDoc(
+        doc(db, "lost_found_users", user.uid),
+        {
+          uid: user.uid,
+          displayName: user.displayName,
+          email: user.email || "",
+          photoURL: user.photoURL || "",
+          phone: user.phone || "",
+          role: user.role || "member",
+          status: nextStatus,
+          banReason: isSuspending ? banReason : "",
+          lastLoginAt: user.lastLoginAt || nowIso,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+      queryClient.invalidateQueries({ queryKey: QUERY_KEY_ADMIN_USERS });
+    } catch (err) {
+      console.error("Toggle suspend user error:", err);
+      alert("อัปเดตสถานะผู้ใช้ไม่สำเร็จ (โปรดตรวจสอบว่าเผยแพร่ Firestore Rules สำหรับ lost_found_users แล้ว)");
+    }
+  };
+
+  const handleToggleVerifyVolunteer = async (user: MergedAdminUser) => {
+    const nextRole: "member" | "verified_volunteer" =
+      user.role === "verified_volunteer" ? "member" : "verified_volunteer";
+    const nowIso = new Date().toISOString();
+    try {
+      await setDoc(
+        doc(db, "lost_found_users", user.uid),
+        {
+          uid: user.uid,
+          displayName: user.displayName,
+          email: user.email || "",
+          photoURL: user.photoURL || "",
+          phone: user.phone || "",
+          role: nextRole,
+          status: user.status || "active",
+          lastLoginAt: user.lastLoginAt || nowIso,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+      queryClient.invalidateQueries({ queryKey: QUERY_KEY_ADMIN_USERS });
+    } catch (err) {
+      console.error("Toggle volunteer role error:", err);
+      alert("อัปเดตบทบาทผู้ใช้ไม่สำเร็จ");
+    }
+  };
+
+  const handleEditUserNote = async (user: MergedAdminUser) => {
+    const input = window.prompt(`หมายเหตุแอดมินสำหรับ "${user.displayName}":`, user.note || "");
+    if (input === null) return;
+    const nowIso = new Date().toISOString();
+    try {
+      await setDoc(
+        doc(db, "lost_found_users", user.uid),
+        {
+          uid: user.uid,
+          displayName: user.displayName,
+          email: user.email || "",
+          photoURL: user.photoURL || "",
+          phone: user.phone || "",
+          role: user.role || "member",
+          status: user.status || "active",
+          note: input.trim(),
+          lastLoginAt: user.lastLoginAt || nowIso,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+      queryClient.invalidateQueries({ queryKey: QUERY_KEY_ADMIN_USERS });
+    } catch (err) {
+      console.error("Edit user note error:", err);
+      alert("บันทึกหมายเหตุไม่สำเร็จ");
+    }
+  };
+
+  const handleDeleteUserRecord = async (user: MergedAdminUser) => {
+    if (!window.confirm(`ลบประวัติผู้ใช้งาน "${user.displayName}" ออกจากรายการ? (ประกาศเดิมจะไม่ถูกลบ)`)) {
+      return;
+    }
+    try {
+      await deleteDoc(doc(db, "lost_found_users", user.uid));
+      queryClient.invalidateQueries({ queryKey: QUERY_KEY_ADMIN_USERS });
+    } catch (err) {
+      console.error("Delete user record error:", err);
+      alert("ลบข้อมูลผู้ใช้ไม่สำเร็จ");
+    }
+  };
+
+  const handleViewUserPosts = (user: MergedAdminUser) => {
+    setActiveTab("posts");
+    setStatusFilter("all");
+    setSpeciesFilter("all");
+    setProvinceFilter("all");
+    setSearchTerm(user.uid);
+  };
+
   return (
     <div className="min-h-screen bg-slate-50">
       <PageHeader
@@ -441,7 +690,7 @@ export default function LostFoundAdminPage() {
           </div>
         }
       >
-        <div className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit mt-2">
+        <div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl w-fit mt-2">
           <button
             type="button"
             onClick={() => setActiveTab("posts")}
@@ -452,6 +701,17 @@ export default function LostFoundAdminPage() {
             }`}
           >
             <PawPrint size={14} /> ประกาศแจ้งหาย / พบหลง ({posts.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("users")}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              activeTab === "users"
+                ? "bg-white text-slate-900 shadow-xs"
+                : "text-slate-500 hover:text-slate-900"
+            }`}
+          >
+            <Users size={14} /> จัดการผู้ใช้งาน ({mergedUsers.length})
           </button>
           <button
             type="button"
@@ -752,7 +1012,219 @@ export default function LostFoundAdminPage() {
           </div>
         )}
 
-        {/* TAB 2: Pet Heroes Moderation */}
+        {/* TAB 2: Users Management */}
+        {activeTab === "users" && (
+          <div className="space-y-4">
+            {/* Filter Bar */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+              <div className="relative flex-1">
+                <Search
+                  size={15}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  type="text"
+                  value={userSearchTerm}
+                  onChange={(e) => setUserSearchTerm(e.target.value)}
+                  placeholder="ค้นหาชื่อผู้ใช้, อีเมล, เบอร์โทร, UID หรือหมายเหตุ..."
+                  className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:border-mint-500"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: "all", label: `ทั้งหมด (${mergedUsers.length})` },
+                  {
+                    id: "active",
+                    label: `ปกติ (${mergedUsers.filter((u) => u.status !== "suspended").length})`,
+                  },
+                  {
+                    id: "suspended",
+                    label: `ถูกระงับ (${mergedUsers.filter((u) => u.status === "suspended").length})`,
+                  },
+                  {
+                    id: "verified_volunteer",
+                    label: `อาสาสมัครยืนยัน (${mergedUsers.filter((u) => u.role === "verified_volunteer").length})`,
+                  },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setUserStatusFilter(f.id as any)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                      userStatusFilter === f.id
+                        ? "bg-slate-900 text-white border-slate-900"
+                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Users List */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+              {loadingUsers && mergedUsers.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-400">กำลังโหลดรายชื่อผู้ใช้...</div>
+              ) : filteredUsers.length === 0 ? (
+                <div className="p-10 text-center text-sm text-slate-500">
+                  ไม่พบข้อมูลผู้ใช้งานที่ตรงกับเงื่อนไข
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {filteredUsers.map((u) => {
+                    const isSuspended = u.status === "suspended";
+                    const isVolunteer = u.role === "verified_volunteer";
+                    return (
+                      <div
+                        key={u.uid}
+                        className={`p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+                          isSuspended ? "bg-rose-50/40" : ""
+                        }`}
+                      >
+                        <div className="flex items-start gap-3 min-w-0">
+                          {u.photoURL ? (
+                            <img
+                              src={u.photoURL}
+                              alt={u.displayName}
+                              className="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-10 h-10 rounded-full bg-slate-100 text-slate-600 font-bold text-sm flex items-center justify-center shrink-0">
+                              {(u.displayName || "U").slice(0, 1).toUpperCase()}
+                            </div>
+                          )}
+
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-sm font-bold text-slate-900 truncate">
+                                {u.displayName}
+                              </p>
+                              {isVolunteer && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-mint-50 text-mint-700 border border-mint-200">
+                                  <ShieldCheck size={11} /> อาสาสมัครยืนยันตัวตน
+                                </span>
+                              )}
+                              {isSuspended ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200">
+                                  <Ban size={11} /> ถูกระงับการใช้งาน
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                                  ปกติ
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                              {u.email && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Mail size={12} className="text-slate-400" /> {u.email}
+                                </span>
+                              )}
+                              {u.phone && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Phone size={12} className="text-slate-400" /> {u.phone}
+                                </span>
+                              )}
+                              <span>
+                                ประกาศ: <strong className="text-slate-700">{u.postCount}</strong>{" "}
+                                {u.reunitedCount > 0 && (
+                                  <span className="text-mint-700">(กลับบ้าน {u.reunitedCount})</span>
+                                )}
+                              </span>
+                              {u.heroPoints > 0 && (
+                                <span className="text-amber-700 font-semibold">
+                                  Hero {u.heroPoints} แต้ม
+                                </span>
+                              )}
+                              {u.lastLoginAt && (
+                                <span>เข้าใช้งานล่าสุด: {formatThaiDate(u.lastLoginAt)}</span>
+                              )}
+                            </div>
+
+                            <p className="text-[11px] text-slate-400 font-mono">UID: {u.uid}</p>
+
+                            {isSuspended && u.banReason && (
+                              <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200/70 rounded-lg px-2.5 py-1 inline-block">
+                                เหตุผลที่ระงับ: {u.banReason}
+                              </p>
+                            )}
+                            {u.note && (
+                              <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200/70 rounded-lg px-2.5 py-1 inline-block">
+                                หมายเหตุ: {u.note}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {u.postCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handleViewUserPosts(u)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                            >
+                              <Eye size={13} /> ดูประกาศ ({u.postCount})
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleVerifyVolunteer(u)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-semibold ${
+                              isVolunteer
+                                ? "border-mint-200 bg-mint-50 text-mint-700 hover:bg-mint-100"
+                                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            <UserCheck size={13} />
+                            {isVolunteer ? "ถอดอาสาฯ" : "ตั้งอาสาสมัคร"}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleEditUserNote(u)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                            title="บันทึกหมายเหตุแอดมิน"
+                          >
+                            <FileText size={13} /> หมายเหตุ
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSuspendUser(u)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-semibold ${
+                              isSuspended
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                                : "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                            }`}
+                          >
+                            <Ban size={13} />
+                            {isSuspended ? "ปลดระงับ" : "ระงับบัญชี"}
+                          </button>
+
+                          {u.isSavedDoc && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteUserRecord(u)}
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-600 text-xs font-semibold text-slate-500"
+                              title="ลบประวัติผู้ใช้"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: Pet Heroes Moderation */}
         {activeTab === "heroes" && (
           <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
             {loadingHeroes ? (

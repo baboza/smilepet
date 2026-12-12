@@ -118,6 +118,21 @@ export function FindFeedClient({ initialPosts }: { initialPosts: LostFoundPost[]
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
       setCurrentUser(u);
+      if (u) {
+        const nowIso = new Date().toISOString();
+        setDoc(
+          doc(db, "lost_found_users", u.uid),
+          {
+            uid: u.uid,
+            displayName: u.displayName || u.email || "ผู้ใช้งาน",
+            email: u.email || "",
+            photoURL: u.photoURL || "",
+            lastLoginAt: nowIso,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        ).catch(() => null);
+      }
     });
     return () => unsub();
   }, []);

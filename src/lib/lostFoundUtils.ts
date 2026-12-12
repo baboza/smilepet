@@ -50,6 +50,21 @@ export interface PetHeroProfile {
   updatedAt: string;
 }
 
+export interface LostFoundUserProfile {
+  uid: string;
+  displayName: string;
+  email?: string;
+  photoURL?: string;
+  phone?: string;
+  role?: "member" | "verified_volunteer";
+  status?: "active" | "suspended";
+  banReason?: string;
+  note?: string;
+  createdAt?: string;
+  lastLoginAt?: string;
+  updatedAt?: string;
+}
+
 export function getPetHeroRank(points: number): {
   title: string;
   emoji: string;

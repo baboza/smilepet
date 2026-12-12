@@ -190,6 +190,22 @@ function FindPostFormContent() {
     }
     setIsSubmitting(true);
     try {
+      if (currentUser) {
+        try {
+          const userSnap = await getDoc(doc(db, "lost_found_users", currentUser.uid));
+          if (userSnap.exists() && userSnap.data()?.status === "suspended") {
+            const reason = userSnap.data()?.banReason;
+            alert(
+              `บัญชีของคุณถูกระงับการลงประกาศชั่วคราว${reason ? ` (${reason})` : ""} กรุณาติดต่อผู้ดูแลระบบ`
+            );
+            setIsSubmitting(false);
+            return;
+          }
+        } catch {
+          // Ignore if lost_found_users rule is not yet published
+        }
+      }
+
       let finalImageUrl = photoPreview && !photoFile ? photoPreview : "";
       if (photoFile) {
         const compressed = await compressImageFile(photoFile, 960, 0.78);
