@@ -863,32 +863,46 @@ export function FindFeedClient({ initialPosts }: { initialPosts: LostFoundPost[]
 
           {/* Minimal Footer SEO Internal Links */}
           {viewMode === "grid" && (
-            <div className="pt-2 border-t border-slate-200/70 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
-              <span className="font-semibold text-slate-500">พื้นที่ยอดนิยม (77 จังหวัด):</span>
-              {[
-                "กรุงเทพมหานคร",
-                "มหาสารคาม",
-                "ขอนแก่น",
-                "เชียงใหม่",
-                "นครราชสีมา",
-                "ชลบุรี",
-                "นนทบุรี",
-                "ปทุมธานี",
-                "สมุทรปราการ",
-                "ภูเก็ต",
-                "สงขลา",
-                "อุดรธานี",
-                "อุบลราชธานี",
-                "ระยอง",
-              ].map((pv) => (
-                <Link
-                  key={pv}
-                  href={`/find/province/${encodeURIComponent(pv)}`}
-                  className="hover:text-mint-700 hover:underline transition"
-                >
-                  หมา-แมวหาย {pv}
+            <div className="pt-2 border-t border-slate-200/70 space-y-2 text-[11px] text-slate-400">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-semibold text-slate-500">คู่มือตามหาสัตว์หาย:</span>
+                <Link href="/find/guide/lost-cat" className="text-mint-700 font-semibold hover:underline">
+                  แมวหายทำยังไง? (7 วิธี)
                 </Link>
-              ))}
+                <Link href="/find/guide/lost-dog" className="text-mint-700 font-semibold hover:underline">
+                  หมาหายทำยังไง? (6 ขั้นตอน)
+                </Link>
+                <Link href="/find/province" className="font-semibold text-slate-600 hover:text-mint-700 hover:underline">
+                  ดูครบ 77 จังหวัด →
+                </Link>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-semibold text-slate-500">พื้นที่ยอดนิยม:</span>
+                {[
+                  "กรุงเทพมหานคร",
+                  "มหาสารคาม",
+                  "ขอนแก่น",
+                  "เชียงใหม่",
+                  "นครราชสีมา",
+                  "ชลบุรี",
+                  "นนทบุรี",
+                  "ปทุมธานี",
+                  "สมุทรปราการ",
+                  "ภูเก็ต",
+                  "สงขลา",
+                  "อุดรธานี",
+                  "อุบลราชธานี",
+                  "ระยอง",
+                ].map((pv) => (
+                  <Link
+                    key={pv}
+                    href={`/find/province/${encodeURIComponent(pv)}`}
+                    className="hover:text-mint-700 hover:underline transition"
+                  >
+                    หมา-แมวหาย {pv}
+                  </Link>
+                ))}
+              </div>
             </div>
           )}
 
