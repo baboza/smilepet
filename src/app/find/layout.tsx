@@ -27,6 +27,21 @@ export const metadata: Metadata = {
     title: "SmilePet Find | แจ้งหมาหาย แมวหาย พบสัตว์หลง ทั่วไทย 77 จังหวัด",
     description:
       "ลงประกาศแจ้งหมาหาย แมวหาย ฟรีทั่วประเทศ ปักหมุดแผนที่ สร้างโปสเตอร์แชร์ Facebook/LINE และแจ้งเบาะแสได้ทันที",
+    images: [
+      {
+        url: "https://smilepet.site/og-find.png",
+        width: 1200,
+        height: 630,
+        alt: "SmilePet Find — แจ้งหมาหาย แมวหาย พบสัตว์หลง ทั่วไทย 77 จังหวัด",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "SmilePet Find | แจ้งหมาหาย แมวหาย พบสัตว์หลง ทั่วไทย 77 จังหวัด",
+    description:
+      "ลงประกาศแจ้งหมาหาย แมวหาย ฟรีทั่วประเทศ ปักหมุดแผนที่ สร้างโปสเตอร์แชร์ Facebook/LINE และแจ้งเบาะแสได้ทันที",
+    images: ["https://smilepet.site/og-find.png"],
   },
 };
 

@@ -25,6 +25,7 @@ export async function generateMetadata({
     const description = [
       p.breed ? `พันธุ์ ${p.breed}` : null,
       p.color ? `สี ${p.color}` : null,
+      p.reward ? `มีสินน้ำใจ ${p.reward}` : null,
       p.details || null,
       p.contactPhone ? `ติดต่อ ${p.contactPhone}` : null,
     ]
@@ -32,7 +33,9 @@ export async function generateMetadata({
       .join(" • ");
 
     const ogImage =
-      p.imageUrl && p.imageUrl.startsWith("http") ? p.imageUrl : undefined;
+      p.imageUrl && p.imageUrl.startsWith("http")
+        ? p.imageUrl
+        : "https://smilepet.site/og-find.png";
 
     return {
       title,
@@ -46,7 +49,18 @@ export async function generateMetadata({
         url: `https://smilepet.site/find/${id}`,
         title,
         description,
-        ...(ogImage ? { images: [{ url: ogImage }] } : {}),
+        images: [
+          {
+            url: ogImage,
+            alt: title,
+          },
+        ],
+      },
+      twitter: {
+        card: "summary_large_image",
+        title,
+        description,
+        images: [ogImage],
       },
     };
   } catch {
