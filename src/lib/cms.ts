@@ -122,6 +122,7 @@ export const CMS_QUERY_KEYS = {
   services: ["cms-services"] as const,
   posts: ["cms-posts"] as const,
   publicSite: ["cms-public-site"] as const,
+  affiliateProducts: ["cms-affiliate-products"] as const,
 };
 
 export async function fetchPublicSiteConfig(): Promise<PublicSiteConfig> {
@@ -156,4 +157,83 @@ export async function fetchCmsServices(): Promise<CmsService[]> {
 export async function fetchCmsPosts(): Promise<CmsPost[]> {
   const snap = await getDocs(query(collection(db, "cms_posts"), orderBy("createdAt", "desc")));
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }) as CmsPost);
+}
+
+export interface AffiliateProduct {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: string;
+  badge: string;
+  priceText: string;
+  commissionHint: string;
+  emoji: string;
+  url: string;
+  active: boolean;
+}
+
+export const DEFAULT_AFFILIATE_PRODUCTS: AffiliateProduct[] = [
+  {
+    id: "gps-airtag-collar",
+    title: "ปลอกคอติด GPS / AirTag กันน้องหาย",
+    subtitle: "สายซิลิโคนนุ่ม ใส่ตัวติดตามได้ ติดตามพิกัดแบบเรียลไทม์",
+    category: "ป้องกันสัตว์หาย",
+    badge: "ขายดี • คอมมิชชั่นสูง",
+    priceText: "฿159 - ฿490",
+    commissionHint: "Extra Comm ~10-20%",
+    emoji: "📍",
+    url: "https://shopee.co.th/search?keyword=%E0%B8%9B%E0%B8%A5%E0%B8%AD%E0%B8%81%E0%B8%84%E0%B8%AD%20GPS%20AirTag%20%E0%B9%81%E0%B8%A1%E0%B8%A7%20%E0%B8%AA%E0%B8%B8%E0%B8%99%E0%B8%B1%E0%B8%82",
+    active: true,
+  },
+  {
+    id: "pet-camera-feeder",
+    title: "กล้องดูสัตว์เลี้ยง / เครื่องให้อาหารอัตโนมัติ",
+    subtitle: "ดูน้องผ่านมือถือ 24 ชม. พูดคุยผ่านกล้องได้ ลดความเครียดเวลาไม่อยู่บ้าน",
+    category: "ไอทีสัตว์เลี้ยง",
+    badge: "ยอดฮิต • High Ticket",
+    priceText: "฿790 - ฿1,890",
+    commissionHint: "Extra Comm ~8-15%",
+    emoji: "📹",
+    url: "https://shopee.co.th/search?keyword=%E0%B8%81%E0%B8%A5%E0%B9%89%E0%B8%AD%E0%B8%87%E0%B8%94%E0%B8%B9%E0%B8%AA%E0%B8%B1%E0%B8%95%E0%B8%A7%E0%B9%8C%E0%B9%80%E0%B8%A5%E0%B8%B5%E0%B9%89%E0%B8%A2%E0%B8%87%20%E0%B9%80%E0%B8%84%E0%B8%A3%E0%B8%B7%E0%B9%88%E0%B8%AD%E0%B8%87%E0%B9%83%E0%B8%AB%E0%B9%89%E0%B8%AD%E0%B8%B2%E0%B8%AB%E0%B8%B2%E0%B8%A3%E0%B8%AD%E0%B8%B1%E0%B8%95%E0%B9%82%E0%B8%99%E0%B8%A1%E0%B8%B1%E0%B8%95%E0%B8%B4",
+    active: true,
+  },
+  {
+    id: "secure-cat-carrier",
+    title: "กระเป๋า-ตะกร้าพกพานิรภัย (ล็อค 2 ชั้น)",
+    subtitle: "ป้องกันน้องตกใจกระโดดหนีระหว่างพาไปคลินิกหรือเดินทาง",
+    category: "เดินทางปลอดภัย",
+    badge: "สัตวแพทย์แนะนำ",
+    priceText: "฿299 - ฿890",
+    commissionHint: "Extra Comm ~10-18%",
+    emoji: "🎒",
+    url: "https://shopee.co.th/search?keyword=%E0%B8%81%E0%B8%A3%E0%B8%B0%E0%B9%80%E0%B8%9B%E0%B9%8B%E0%B8%B2%E0%B9%81%E0%B8%A1%E0%B8%A7%20%E0%B8%95%E0%B8%B0%E0%B8%81%E0%B8%A3%E0%B9%89%E0%B8%B2%E0%B9%81%E0%B8%A1%E0%B8%A7%E0%B8%99%E0%B8%B4%E0%B8%A3%E0%B8%A0%E0%B8%B1%E0%B8%A2",
+    active: true,
+  },
+  {
+    id: "pet-supplement-care",
+    title: "วิตามินบำรุงภูมิคุ้มกัน & ปลอกคอเรืองแสง",
+    subtitle: "ช่วยให้น้องแข็งแรง มองเห็นชัดในที่มืดเวลาเดินเล่นกลางคืน",
+    category: "ดูแลสุขภาพ",
+    badge: "ซื้อซ้ำบ่อย",
+    priceText: "฿129 - ฿450",
+    commissionHint: "Extra Comm ~15-25%",
+    emoji: "💊",
+    url: "https://shopee.co.th/search?keyword=%E0%B8%A7%E0%B8%B4%E0%B8%95%E0%B8%B2%E0%B8%A1%E0%B8%B4%E0%B8%99%E0%B8%AA%E0%B8%B1%E0%B8%95%E0%B8%A7%E0%B9%8C%E0%B9%80%E0%B8%A5%E0%B8%B5%E0%B9%89%E0%B8%A2%E0%B8%87%20%E0%B8%9B%E0%B8%A5%E0%B8%AD%E0%B8%81%E0%B8%84%E0%B8%AD%E0%B9%80%E0%B8%A3%E0%B8%B7%E0%B8%AD%E0%B8%87%E0%B9%81%E0%B8%AA%E0%B8%87",
+    active: true,
+  },
+];
+
+export async function fetchAffiliateProducts(): Promise<AffiliateProduct[]> {
+  try {
+    const snap = await getDoc(doc(db, "cms_settings", "affiliate_products"));
+    if (snap.exists()) {
+      const data = snap.data() as { items?: AffiliateProduct[] };
+      if (Array.isArray(data.items) && data.items.length > 0) {
+        return data.items;
+      }
+    }
+  } catch (err) {
+    console.warn("fetchAffiliateProducts fallback to default:", err);
+  }
+  return DEFAULT_AFFILIATE_PRODUCTS;
 }

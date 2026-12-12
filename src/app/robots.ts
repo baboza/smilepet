@@ -13,6 +13,7 @@ const DISALLOW_PRIVATE = [
   "/reports",
   "/marketing",
   "/cms",
+  "/lost-found-admin",
   "/admin",
   "/login",
   "/portal",
@@ -24,7 +25,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/blog", "/llms.txt"],
+        allow: ["/", "/blog", "/find", "/llms.txt"],
         disallow: DISALLOW_PRIVATE,
       },
       {
@@ -36,7 +37,7 @@ export default function robots(): MetadataRoute.Robots {
           "PerplexityBot",
           "ClaudeBot",
         ],
-        allow: ["/", "/blog", "/llms.txt"],
+        allow: ["/", "/blog", "/find", "/llms.txt"],
         disallow: DISALLOW_PRIVATE,
       },
     ],

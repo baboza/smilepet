@@ -753,13 +753,23 @@ export default function CustomerPortalPage() {
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => openEditPetModal(pet)}
-                          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200/70 transition-colors"
-                        >
-                          <Edit size={13} /> แก้ไข / รูป
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {pet.status !== "เสียชีวิตแล้ว" && (
+                            <Link
+                              href={`/find?petId=${pet.id}`}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200/70 transition-colors"
+                            >
+                              แจ้งน้องหาย
+                            </Link>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openEditPetModal(pet)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200/70 transition-colors"
+                          >
+                            <Edit size={13} /> แก้ไข / รูป
+                          </button>
+                        </div>
                       </div>
 
                       {/* Vaccine & Parasite Grid */}

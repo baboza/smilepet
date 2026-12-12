@@ -1,0 +1,110 @@
+import { db } from "@/lib/firebase/config";
+import {
+  collection,
+  doc,
+  getDocs,
+  increment,
+  limit,
+  orderBy,
+  query,
+  setDoc,
+} from "firebase/firestore";
+
+export interface DailySiteAnalytics {
+  date: string;
+  totalViews: number;
+  uniqueVisitors: number;
+  clinicHomeViews: number;
+  blogViews: number;
+  lostFoundViews: number;
+  portalViews: number;
+  updatedAt?: string;
+}
+
+export const SITE_ANALYTICS_QUERY_KEY = ["site-analytics"] as const;
+
+export function getThaiDateString(date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+export type PublicPageSection =
+  | "clinicHomeViews"
+  | "blogViews"
+  | "lostFoundViews"
+  | "portalViews";
+
+export function classifyPublicRoute(pathname: string): PublicPageSection | null {
+  if (pathname === "/") return "clinicHomeViews";
+  if (pathname === "/blog" || pathname.startsWith("/blog/")) return "blogViews";
+  if (pathname === "/find" || pathname.startsWith("/find/")) return "lostFoundViews";
+  if (pathname === "/portal" || pathname.startsWith("/portal/")) return "portalViews";
+  return null;
+}
+
+export async function recordPublicPageView(pathname: string): Promise<void> {
+  const section = classifyPublicRoute(pathname);
+  if (!section || typeof window === "undefined") return;
+
+  const today = getThaiDateString();
+  const sessionKey = `smilepet_pv_${today}_${pathname}`;
+  try {
+    if (window.sessionStorage.getItem(sessionKey)) {
+      return;
+    }
+    window.sessionStorage.setItem(sessionKey, "1");
+  } catch {
+    // Ignore storage errors (private browsing, etc.)
+  }
+
+  let isUniqueToday = false;
+  const uvKey = "smilepet_uv_date";
+  try {
+    if (window.localStorage.getItem(uvKey) !== today) {
+      isUniqueToday = true;
+      window.localStorage.setItem(uvKey, today);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  try {
+    await setDoc(
+      doc(db, "site_analytics", today),
+      {
+        date: today,
+        totalViews: increment(1),
+        ...(isUniqueToday ? { uniqueVisitors: increment(1) } : {}),
+        [section]: increment(1),
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    // Do not disrupt user experience if analytics write fails
+    console.warn("Site analytics write skipped:", err);
+  }
+}
+
+export async function fetchSiteAnalytics(days = 30): Promise<DailySiteAnalytics[]> {
+  const snap = await getDocs(
+    query(collection(db, "site_analytics"), orderBy("date", "desc"), limit(days))
+  );
+  return snap.docs.map((d) => {
+    const data = d.data() as Partial<DailySiteAnalytics>;
+    return {
+      date: data.date || d.id,
+      totalViews: data.totalViews || 0,
+      uniqueVisitors: data.uniqueVisitors || 0,
+      clinicHomeViews: data.clinicHomeViews || 0,
+      blogViews: data.blogViews || 0,
+      lostFoundViews: data.lostFoundViews || 0,
+      portalViews: data.portalViews || 0,
+      updatedAt: data.updatedAt,
+    };
+  });
+}

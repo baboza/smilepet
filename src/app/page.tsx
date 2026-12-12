@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -21,7 +22,17 @@ import {
   Sparkles,
   Heart,
   Star,
+  Navigation,
+  AlertCircle,
+  PawPrint,
+  Cat,
+  Dog,
+  Bird,
+  Image as ImageIcon,
+  Bell,
 } from "lucide-react";
+
+import { haversineDistanceKm, type LostFoundPost } from "@/lib/lostFoundUtils";
 
 import {
   CMS_QUERY_KEYS,
@@ -129,6 +140,62 @@ export default function PublicHomePage() {
     queryFn: fetchCmsPosts,
     staleTime: 5 * 60 * 1000,
   });
+
+  const { data: lostFoundData } = useQuery<{ posts: LostFoundPost[] }>({
+    queryKey: ["home-lost-found"],
+    queryFn: async () => {
+      const res = await fetch("/api/lost-found");
+      if (!res.ok) return { posts: [] };
+      return res.json();
+    },
+    staleTime: 60 * 1000,
+  });
+
+  const [homeCoords, setHomeCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locatingHome, setLocatingHome] = useState(false);
+
+  const featuredLostFound = useMemo(() => {
+    const active = (lostFoundData?.posts || []).filter((p) => p.status !== "reunited");
+    if (homeCoords) {
+      return [...active]
+        .sort((a, b) => {
+          const dA =
+            typeof a.lat === "number" && typeof a.lng === "number"
+              ? haversineDistanceKm(homeCoords.lat, homeCoords.lng, a.lat, a.lng)
+              : 99999;
+          const dB =
+            typeof b.lat === "number" && typeof b.lng === "number"
+              ? haversineDistanceKm(homeCoords.lat, homeCoords.lng, b.lat, b.lng)
+              : 99999;
+          return dA - dB;
+        })
+        .slice(0, 4);
+    }
+    return active.slice(0, 4);
+  }, [lostFoundData, homeCoords]);
+
+  const handleHomeNearMe = () => {
+    if (homeCoords) {
+      setHomeCoords(null);
+      return;
+    }
+    if (!navigator.geolocation) {
+      alert("อุปกรณ์นี้ไม่รองรับ GPS ครับ");
+      return;
+    }
+    setLocatingHome(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setHomeCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setLocatingHome(false);
+      },
+      () => {
+        setLocatingHome(false);
+        alert("ไม่สามารถดึงพิกัด GPS ได้ กรุณาอนุญาตการเข้าถึงตำแหน่งครับ");
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
   const activeServices =
     cmsServices.filter((s) => s.active).length > 0
@@ -258,6 +325,9 @@ export default function PublicHomePage() {
             <a href="#services" className="hover:text-mint-600 transition-colors">
               บริการของเรา
             </a>
+            <Link href="/find" className="hover:text-mint-600 transition-colors">
+              แจ้งสัตว์หาย
+            </Link>
             <Link href="/blog" className="hover:text-mint-600 transition-colors">
               บทความดูแลสัตว์
             </Link>
@@ -368,19 +438,27 @@ export default function PublicHomePage() {
                 <div className="p-5 space-y-4">
                   <div className="grid grid-cols-2 gap-2.5 text-xs">
                     <div className="p-3 rounded-2xl bg-mint-50 border border-mint-100">
-                      <p className="font-bold text-slate-900 text-sm">🩺 OPD & ผ่าตัด</p>
-                      <p className="text-mint-700 mt-0.5">ตรวจรักษา & ทำหมัน</p>
+                      <p className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
+                        <Stethoscope size={15} className="text-mint-600 shrink-0" /> OPD &amp; ผ่าตัด
+                      </p>
+                      <p className="text-mint-700 mt-0.5">ตรวจรักษา &amp; ทำหมัน</p>
                     </div>
                     <div className="p-3 rounded-2xl bg-teal-50 border border-teal-100">
-                      <p className="font-bold text-slate-900 text-sm">🔬 ตรวจเลือด & แล็บ</p>
-                      <p className="text-teal-700 mt-0.5">ค่าเลือด & คัดกรองโรค</p>
+                      <p className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
+                        <Microscope size={15} className="text-teal-600 shrink-0" /> ตรวจเลือด &amp; แล็บ
+                      </p>
+                      <p className="text-teal-700 mt-0.5">ค่าเลือด &amp; คัดกรองโรค</p>
                     </div>
                     <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-100">
-                      <p className="font-bold text-slate-900 text-sm">✂️ อาบน้ำตัดขน</p>
+                      <p className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
+                        <Scissors size={15} className="text-emerald-600 shrink-0" /> อาบน้ำตัดขน
+                      </p>
                       <p className="text-emerald-700 mt-0.5">สปาอ่อนโยน สะอาด</p>
                     </div>
                     <div className="p-3 rounded-2xl bg-green-50 border border-green-100">
-                      <p className="font-bold text-slate-900 text-sm">🏠 ฝากเลี้ยงแมว</p>
+                      <p className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
+                        <HomeIcon size={15} className="text-green-600 shrink-0" /> ฝากเลี้ยงแมว
+                      </p>
                       <p className="text-green-700 mt-0.5">ห้องแอร์แยกโซน</p>
                     </div>
                   </div>
@@ -398,6 +476,171 @@ export default function PublicHomePage() {
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* SmilePet Find — Prominent Top Community Section (77 Provinces Free) */}
+      <section className="py-10 sm:py-12 bg-gradient-to-b from-white via-rose-50/20 to-mint-50/30 border-b border-mint-100/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+          <div className="relative overflow-hidden bg-white rounded-3xl border border-mint-200/90 shadow-sm p-5 sm:p-8">
+            <div className="absolute -top-16 -right-16 w-48 h-48 rounded-full bg-mint-100/50 blur-2xl pointer-events-none" />
+            <div className="absolute -bottom-16 -left-16 w-48 h-48 rounded-full bg-rose-100/40 blur-2xl pointer-events-none" />
+
+            <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div className="space-y-2.5 max-w-2xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-extrabold">
+                    <PawPrint size={13} /> SmilePet Find • บริการชุมชนฟรี 77 จังหวัด
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-mint-50 border border-mint-200 text-mint-700 text-[11px] font-bold">
+                    ปักหมุด GPS + โหลด Poster ฟรี
+                  </span>
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-snug">
+                  SmilePet Find — แจ้งหมา-แมวหาย &amp; พบสัตว์หลงทาง 77 จังหวัด
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                  ลงประกาศตามหาน้องฟรีทั่วประเทศ สร้างรูป Poster แชร์เข้ากลุ่ม Facebook / LINE ได้ทันที พร้อมระบบแจ้งเบาะแสและจับคู่สัตว์ใกล้เคียงอัตโนมัติ
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                <Link
+                  href="/find/post"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-700 hover:to-rose-600 text-white font-extrabold text-xs sm:text-sm shadow-sm transition-all"
+                >
+                  <AlertCircle size={15} /> แจ้งสัตว์หาย / พบหลง
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleHomeNearMe}
+                  disabled={locatingHome}
+                  className={`inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-2xl text-xs sm:text-sm font-bold border transition-all cursor-pointer ${
+                    homeCoords
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-white text-mint-700 border-mint-200 hover:bg-mint-50"
+                  }`}
+                >
+                  <Navigation size={15} />
+                  {locatingHome ? "กำลังหา..." : homeCoords ? "เรียงตามใกล้ฉันอยู่" : "สัตว์หายใกล้ฉัน"}
+                </button>
+                <Link
+                  href="/find"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-2xl bg-mint-50 hover:bg-mint-100 text-mint-800 border border-mint-200 font-bold text-xs sm:text-sm transition-all"
+                >
+                  ดูทั้งหมด <ArrowRight size={15} />
+                </Link>
+              </div>
+            </div>
+
+            {featuredLostFound.length > 0 ? (
+              <div className="relative mt-6 pt-6 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {featuredLostFound.map((p) => {
+                  const dist =
+                    homeCoords && typeof p.lat === "number" && typeof p.lng === "number"
+                      ? haversineDistanceKm(homeCoords.lat, homeCoords.lng, p.lat, p.lng)
+                      : null;
+                  return (
+                    <Link
+                      key={p.id}
+                      href={`/find/${p.id}`}
+                      className="group bg-slate-50/60 hover:bg-white rounded-2xl border border-slate-200/90 overflow-hidden hover:shadow-md hover:border-mint-300 transition-all flex flex-col"
+                    >
+                      <div className="relative h-44 bg-slate-100 overflow-hidden">
+                        {p.imageUrl ? (
+                          <>
+                            <img
+                              src={p.imageUrl}
+                              alt=""
+                              aria-hidden="true"
+                              className="absolute inset-0 w-full h-full object-cover blur-lg scale-110 opacity-40"
+                            />
+                            <img
+                              src={p.imageUrl}
+                              alt={p.petName || p.species}
+                              className="relative w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-300"
+                            />
+                          </>
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-mint-600 bg-mint-50">
+                            {p.species === "แมว" ? (
+                              <Cat size={32} />
+                            ) : p.species === "นก" ? (
+                              <Bird size={32} />
+                            ) : (
+                              <Dog size={32} />
+                            )}
+                          </div>
+                        )}
+                        <span
+                          className={`absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold shadow-xs ${
+                            p.type === "lost" ? "bg-rose-600 text-white" : "bg-emerald-600 text-white"
+                          }`}
+                        >
+                          {p.type === "lost" ? (
+                            <>
+                              <AlertCircle size={10} /> สัตว์หาย
+                            </>
+                          ) : (
+                            <>
+                              <PawPrint size={10} /> พบหลง
+                            </>
+                          )}
+                        </span>
+                        {dist !== null && (
+                          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-white/95 text-mint-800 shadow-xs">
+                            {dist.toFixed(1)} กม.
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-3.5 space-y-1">
+                        <h3 className="text-sm font-bold text-slate-900 truncate">
+                          {p.petName || `พบ${p.species}พลัดหลง`} ({p.species})
+                        </h3>
+                        <p className="text-xs font-semibold text-mint-700 truncate flex items-center gap-1">
+                          <MapPin size={12} className="shrink-0" />
+                          จ.{p.province || "มหาสารคาม"} • {p.location}
+                        </p>
+                        <p className="text-[11px] text-slate-500 tabular-nums flex items-center gap-1">
+                          <Phone size={11} /> {p.contactPhone}
+                        </p>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="relative mt-6 pt-5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="flex items-center gap-2.5 bg-slate-50 rounded-2xl p-3 border border-slate-100">
+                  <span className="w-8 h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                    <MapPin size={16} />
+                  </span>
+                  <div>
+                    <p className="font-bold text-slate-800">ปักหมุดแผนที่ &amp; ค้นหาใกล้ฉัน</p>
+                    <p className="text-[11px] text-slate-500">ครอบคลุม 77 จังหวัดทั่วประเทศไทย</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5 bg-slate-50 rounded-2xl p-3 border border-slate-100">
+                  <span className="w-8 h-8 rounded-xl bg-mint-100 text-mint-700 flex items-center justify-center shrink-0">
+                    <ImageIcon size={16} />
+                  </span>
+                  <div>
+                    <p className="font-bold text-slate-800">สร้างรูป Poster แชร์ทันที</p>
+                    <p className="text-[11px] text-slate-500">พร้อมเบอร์ติดต่อส่งเข้า Facebook / LINE</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5 bg-slate-50 rounded-2xl p-3 border border-slate-100">
+                  <span className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                    <Bell size={16} />
+                  </span>
+                  <div>
+                    <p className="font-bold text-slate-800">แจ้งเบาะแส &amp; จับคู่อัตโนมัติ</p>
+                    <p className="text-[11px] text-slate-500">ช่วยส่งข่าวถึงเจ้าของได้ไวขึ้น</p>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -735,6 +978,9 @@ export default function PublicHomePage() {
             >
               Google Maps
             </a>
+            <Link href="/find" className="hover:text-mint-300 transition-colors">
+              แจ้งสัตว์หาย
+            </Link>
             <Link href="/blog" className="hover:text-mint-300 transition-colors">
               บทความ
             </Link>

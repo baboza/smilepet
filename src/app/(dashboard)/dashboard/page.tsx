@@ -29,6 +29,7 @@ import {
   QrCode,
   TrendingUp,
   TrendingDown,
+  PawPrint,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collection, doc, query, where, getDocs, getCountFromServer, onSnapshot, updateDoc } from "firebase/firestore";
@@ -46,6 +47,7 @@ import {
 import { db } from "@/lib/firebase/config";
 import { useAuth } from "@/features/auth/contexts/AuthContext";
 import { StatCard } from "@/components/ui/StatCard";
+import { WebTrafficWidget } from "@/components/analytics/WebTrafficWidget";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useSearchStore } from "@/components/ui/GlobalSearchModal";
 import { fetchClinicSettings, fetchCoreDirectory, QUERY_KEYS } from "@/lib/queries";
@@ -777,6 +779,13 @@ export default function DashboardPage() {
               <Search size={15} />
               ค้นหา
             </button>
+            <Link
+              href="/lost-found-admin"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors"
+            >
+              <PawPrint size={16} className="text-rose-500" />
+              <span>จัดการแจ้งหาย</span>
+            </Link>
             <Link
               href="/pos"
               className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl transition-colors"
@@ -1577,6 +1586,9 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+
+        {/* Website & Lost-Found Traffic Analytics */}
+        <WebTrafficWidget />
       </div>
     </div>
   );

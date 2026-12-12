@@ -27,6 +27,7 @@ import {
   Eye,
   EyeOff,
   Sparkles,
+  ShoppingBag,
 } from "lucide-react";
 
 import { db } from "@/lib/firebase/config";
@@ -37,8 +38,11 @@ import {
   CMS_QUERY_KEYS,
   CmsPost,
   CmsService,
+  AffiliateProduct,
+  DEFAULT_AFFILIATE_PRODUCTS,
   DEFAULT_SERVICES,
   DEFAULT_SITE_CONFIG,
+  fetchAffiliateProducts,
   fetchCmsPosts,
   fetchCmsServices,
   fetchPublicSiteConfig,
@@ -57,7 +61,7 @@ const generateSlug = (title: string) => {
 
 export default function CmsAdminPage() {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<"services" | "posts" | "site">("services");
+  const [activeTab, setActiveTab] = useState<"services" | "posts" | "site" | "affiliate">("services");
 
   // Queries
   const { data: services = [], isLoading: loadingServices } = useQuery({
@@ -74,6 +78,21 @@ export default function CmsAdminPage() {
     queryKey: CMS_QUERY_KEYS.publicSite,
     queryFn: fetchPublicSiteConfig,
   });
+
+  const { data: affiliateProducts = DEFAULT_AFFILIATE_PRODUCTS } = useQuery({
+    queryKey: CMS_QUERY_KEYS.affiliateProducts,
+    queryFn: fetchAffiliateProducts,
+  });
+
+  const [affiliateForm, setAffiliateForm] = useState<AffiliateProduct[]>(DEFAULT_AFFILIATE_PRODUCTS);
+  const [savingAffiliate, setSavingAffiliate] = useState(false);
+  const [affiliateSavedToast, setAffiliateSavedToast] = useState(false);
+
+  useEffect(() => {
+    if (affiliateProducts && affiliateProducts.length > 0) {
+      setAffiliateForm(affiliateProducts);
+    }
+  }, [affiliateProducts]);
 
   // Service Modal State
   const [serviceModalOpen, setServiceModalOpen] = useState(false);
@@ -321,6 +340,30 @@ export default function CmsAdminPage() {
     }
   };
 
+  const handleSaveAffiliate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingAffiliate(true);
+    setAffiliateSavedToast(false);
+    try {
+      await setDoc(
+        doc(db, "cms_settings", "affiliate_products"),
+        {
+          items: affiliateForm,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+      queryClient.invalidateQueries({ queryKey: CMS_QUERY_KEYS.affiliateProducts });
+      setAffiliateSavedToast(true);
+      setTimeout(() => setAffiliateSavedToast(false), 3000);
+    } catch (err) {
+      console.error(err);
+      alert("เกิดข้อผิดพลาดในการบันทึกลิงก์ Shopee Affiliate");
+    } finally {
+      setSavingAffiliate(false);
+    }
+  };
+
   const publishedCount = posts.filter((p) => p.status === "published").length;
   const activeServicesCount = services.filter((s) => s.active).length;
 
@@ -389,6 +432,16 @@ export default function CmsAdminPage() {
             }`}
           >
             <Settings size={14} /> ข้อมูลเว็บ & โซเชียล
+          </button>
+          <button
+            onClick={() => setActiveTab("affiliate")}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+              activeTab === "affiliate"
+                ? "bg-white text-slate-900 shadow-xs"
+                : "text-slate-500 hover:text-slate-900"
+            }`}
+          >
+            <ShoppingBag size={14} /> Shopee Affiliate
           </button>
         </div>
       </PageHeader>
@@ -758,6 +811,160 @@ export default function CmsAdminPage() {
                 >
                   <Save size={16} />
                   {savingSite ? "กำลังบันทึก..." : "บันทึกข้อมูลหน้าเว็บ"}
+                </button>
+              </div>
+            </section>
+          </form>
+        )}
+
+        {/* TAB 4: Shopee Affiliate Products */}
+        {activeTab === "affiliate" && (
+          <form onSubmit={handleSaveAffiliate}>
+            <section className="bg-white p-6 rounded-2xl border border-slate-200/80 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    จัดการสินค้าแนะนำ Shopee Affiliate (แสดง 4 ชิ้นบนหน้าสัตว์หาย &amp; บทความ)
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    นำลิงก์ Affiliate ส่วนตัวจากแอป Shopee (Extra Commission / Seller Commission) มาวางแทนช่อง URL ได้เลยครับ
+                  </p>
+                </div>
+                {affiliateSavedToast && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-mint-50 text-mint-700 border border-mint-200">
+                    <CheckCircle2 size={14} /> บันทึกเรียบร้อยแล้ว
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-4">
+                {affiliateForm.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-lg">{item.emoji || "🐾"}</span>
+                        <span className="text-xs font-bold text-slate-500">
+                          รายการที่ {idx + 1} • {item.commissionHint}
+                        </span>
+                      </div>
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={item.active}
+                          onChange={(e) => {
+                            const next = [...affiliateForm];
+                            next[idx] = { ...item, active: e.target.checked };
+                            setAffiliateForm(next);
+                          }}
+                          className="rounded border-slate-300 text-mint-600 focus:ring-mint-500"
+                        />
+                        แสดงบนหน้าเว็บ
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          ชื่อสินค้า
+                        </label>
+                        <input
+                          type="text"
+                          value={item.title}
+                          onChange={(e) => {
+                            const next = [...affiliateForm];
+                            next[idx] = { ...item, title: e.target.value };
+                            setAffiliateForm(next);
+                          }}
+                          className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white outline-none focus:ring-2 focus:ring-mint-500/30"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          ช่วงราคา
+                        </label>
+                        <input
+                          type="text"
+                          value={item.priceText}
+                          onChange={(e) => {
+                            const next = [...affiliateForm];
+                            next[idx] = { ...item, priceText: e.target.value };
+                            setAffiliateForm(next);
+                          }}
+                          className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white outline-none focus:ring-2 focus:ring-mint-500/30"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          ป้าย Badge
+                        </label>
+                        <input
+                          type="text"
+                          value={item.badge}
+                          onChange={(e) => {
+                            const next = [...affiliateForm];
+                            next[idx] = { ...item, badge: e.target.value };
+                            setAffiliateForm(next);
+                          }}
+                          className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white outline-none focus:ring-2 focus:ring-mint-500/30"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          คำอธิบายสั้นๆ
+                        </label>
+                        <input
+                          type="text"
+                          value={item.subtitle}
+                          onChange={(e) => {
+                            const next = [...affiliateForm];
+                            next[idx] = { ...item, subtitle: e.target.value };
+                            setAffiliateForm(next);
+                          }}
+                          className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white outline-none focus:ring-2 focus:ring-mint-500/30"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-orange-700 mb-1">
+                          ลิงก์ Shopee Affiliate (เช่น https://s.shopee.co.th/...)
+                        </label>
+                        <input
+                          type="url"
+                          value={item.url}
+                          onChange={(e) => {
+                            const next = [...affiliateForm];
+                            next[idx] = { ...item, url: e.target.value };
+                            setAffiliateForm(next);
+                          }}
+                          placeholder="https://s.shopee.co.th/..."
+                          className="w-full px-3 py-2 text-xs border border-orange-200 rounded-xl bg-white outline-none focus:ring-2 focus:ring-orange-500/30 font-mono"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAffiliateForm(DEFAULT_AFFILIATE_PRODUCTS)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  รีเซ็ตเป็นค่าเริ่มต้น
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingAffiliate}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold disabled:opacity-60"
+                >
+                  <Save size={16} />
+                  {savingAffiliate ? "กำลังบันทึก..." : "บันทึกลิงก์ Shopee Affiliate"}
                 </button>
               </div>
             </section>

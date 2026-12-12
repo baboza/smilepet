@@ -1,7 +1,20 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  async redirects() {
+    return [
+      {
+        source: "/lost-found",
+        destination: "/find",
+        permanent: true,
+      },
+      {
+        source: "/lost-found/:path*",
+        destination: "/find/:path*",
+        permanent: true,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

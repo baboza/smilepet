@@ -19,6 +19,7 @@ import {
   ShoppingCart,
   Sparkles,
   Globe,
+  PawPrint,
 } from "lucide-react";
 import { useSearchStore } from "@/components/ui/GlobalSearchModal";
 import { useQuery } from "@tanstack/react-query";
@@ -49,6 +50,7 @@ export const NAV_GROUPS = [
       { label: "ยอดขาย / บิล", icon: Receipt, href: "/sales" },
       { label: "รายงานสถิติ", icon: PieChart, href: "/reports" },
       { label: "วิเคราะห์การตลาด", icon: Sparkles, href: "/marketing" },
+      { label: "จัดการแจ้งหาย (Find)", icon: PawPrint, href: "/lost-found-admin" },
       { label: "จัดการเว็บไซต์ & SEO", icon: Globe, href: "/cms" },
       { label: "ตั้งค่าระบบ (Admin)", icon: ShieldAlert, href: "/admin" },
     ],

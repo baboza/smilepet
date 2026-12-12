@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Anuphan } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/providers/Providers";
+import { SiteAnalyticsTracker } from "@/components/analytics/SiteAnalyticsTracker";
 
 const anuphan = Anuphan({
   variable: "--font-anuphan",
@@ -45,6 +46,13 @@ export const metadata: Metadata = {
       "บริการตรวจรักษาสุนัข-แมว วัคซีน ตรวจเลือด อาบน้ำตัดขน และฝากเลี้ยงแมวครบวงจรในจังหวัดมหาสารคาม",
   },
   manifest: "/manifest.json",
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export default function RootLayout({
@@ -55,7 +63,10 @@ export default function RootLayout({
   return (
     <html lang="th" className={`${anuphan.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col font-sans">
-        <Providers>{children}</Providers>
+        <Providers>
+          <SiteAnalyticsTracker />
+          {children}
+        </Providers>
       </body>
     </html>
   );

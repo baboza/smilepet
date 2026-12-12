@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
-import { collection, getDocs } from "firebase/firestore";
+import { collection, getDocs, limit, orderBy, query } from "firebase/firestore";
 import { db } from "@/lib/firebase/config";
+import { THAI_PROVINCES } from "@/lib/thaiProvinces";
 
 export const revalidate = 3600;
 
@@ -19,21 +20,58 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "weekly",
       priority: 0.9,
     },
+    {
+      url: `${baseUrl}/find`,
+      lastModified: new Date(),
+      changeFrequency: "daily",
+      priority: 0.95,
+    },
   ];
 
+  // Programmatic SEO pages for all 77 Thai provinces
+  const provinceEntries: MetadataRoute.Sitemap = THAI_PROVINCES.map((pv) => ({
+    url: `${baseUrl}/find/province/${encodeURIComponent(pv)}`,
+    lastModified: new Date(),
+    changeFrequency: "daily" as const,
+    priority: 0.85,
+  }));
+
   try {
-    const snap = await getDocs(collection(db, "cms_posts"));
-    const postEntries: MetadataRoute.Sitemap = snap.docs
+    const [postSnap, lostFoundSnap] = await Promise.all([
+      getDocs(collection(db, "cms_posts")),
+      getDocs(query(collection(db, "lost_found_posts"), orderBy("createdAt", "desc"), limit(200))),
+    ]);
+
+    const postEntries: MetadataRoute.Sitemap = postSnap.docs
       .map((d) => d.data() as any)
       .filter((p) => p.status === "published" && p.slug)
       .map((p) => ({
         url: `${baseUrl}/blog/${encodeURIComponent(p.slug)}`,
-        lastModified: p.updatedAt ? new Date(p.updatedAt) : p.createdAt ? new Date(p.createdAt) : new Date(),
+        lastModified: p.updatedAt
+          ? new Date(p.updatedAt)
+          : p.createdAt
+            ? new Date(p.createdAt)
+            : new Date(),
         changeFrequency: "monthly" as const,
         priority: 0.8,
       }));
-    return [...staticEntries, ...postEntries];
+
+    const lostFoundEntries: MetadataRoute.Sitemap = lostFoundSnap.docs.map((d) => {
+      const data = d.data() as any;
+      return {
+        url: `${baseUrl}/find/${d.id}`,
+        lastModified: data.updatedAt
+          ? new Date(data.updatedAt)
+          : data.createdAt
+            ? new Date(data.createdAt)
+            : new Date(),
+        changeFrequency: "daily" as const,
+        priority: 0.8,
+      };
+    });
+
+    return [...staticEntries, ...provinceEntries, ...lostFoundEntries, ...postEntries];
   } catch {
-    return staticEntries;
+    return [...staticEntries, ...provinceEntries];
   }
 }

@@ -1,0 +1,111 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // --- SmilePet Find (Public 77-Province Lost & Found) ---
+    match /lost_found_posts/{postId} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasAll(['type', 'species', 'province', 'location', 'contactPhone'])
+        && request.resource.data.type in ['lost', 'found']
+        && request.resource.data.location is string
+        && request.resource.data.location.size() > 0
+        && request.resource.data.contactPhone is string
+        && request.resource.data.contactPhone.size() >= 6;
+      // Allow status updates (reunite/sightingsCount) and authenticated edits; protect delete for signed-in users
+      allow update: if true;
+      allow delete: if request.auth != null;
+    }
+
+    match /lost_found_sightings/{sightingId} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasAll(['postId', 'location', 'message'])
+        && request.resource.data.postId is string
+        && request.resource.data.location is string
+        && request.resource.data.message is string;
+      allow update, delete: if request.auth != null;
+    }
+
+    match /lost_found_reports/{reportId} {
+      allow create: if true;
+      allow read, update, delete: if request.auth != null;
+    }
+
+    match /pet_heroes/{heroId} {
+      allow read: if true;
+      allow create, update: if true;
+      allow delete: if request.auth != null;
+    }
+
+    // --- Public Website & SEO Analytics ---
+    match /site_analytics/{dateId} {
+      allow read: if request.auth != null;
+      allow create, update: if true;
+      allow delete: if false;
+    }
+
+    // --- Public Website CMS Content ---
+    match /cms_posts/{postId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    match /cms_services/{serviceId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    match /cms_settings/{settingId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    match /clinic_settings/{clinicId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // --- Internal Clinic Management Collections (Authenticated Staff Only) ---
+    match /owners/{docId} {
+      allow read, write: if request.auth != null;
+    }
+    match /pets/{docId} {
+      allow read, write: if request.auth != null;
+    }
+    match /opd_records/{docId} {
+      allow read, write: if request.auth != null;
+    }
+    match /appointments/{docId} {
+      allow read, write: if request.auth != null;
+    }
+    match /grooming_queues/{docId} {
+      allow read, write: if request.auth != null;
+    }
+    match /hotel_bookings/{docId} {
+      allow read, write: if request.auth != null;
+    }
+    match /hotel_daily_logs/{docId} {
+      allow read, write: if request.auth != null;
+    }
+    match /admit_records/{docId} {
+      allow read, write: if request.auth != null;
+    }
+    match /lab_records/{docId} {
+      allow read, write: if request.auth != null;
+    }
+    match /gs_records/{docId} {
+      allow read, write: if request.auth != null;
+    }
+    match /vaccinations/{docId} {
+      allow read, write: if request.auth != null;
+    }
+    match /parasite_preventions/{docId} {
+      allow read, write: if request.auth != null;
+    }
+    match /linked_receipts/{docId} {
+      allow read, write: if request.auth != null;
+    }
+    match /users/{docId} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}

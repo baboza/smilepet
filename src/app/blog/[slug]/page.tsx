@@ -11,6 +11,9 @@ import {
   fetchCmsPosts,
   fetchPublicSiteConfig,
 } from "@/lib/cms";
+import {
+  CoffeeSupportBanner,
+} from "@/components/lost-found/CommunitySupportSection";
 
 export default function BlogPostDetailPage({
   params,
@@ -138,6 +141,10 @@ export default function BlogPostDetailPage({
             </Link>
           </div>
         )}
+
+        <div className="mt-8 space-y-4">
+          <CoffeeSupportBanner />
+        </div>
       </main>
     </div>
   );
