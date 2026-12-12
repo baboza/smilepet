@@ -38,6 +38,8 @@ const ROLE_LABELS: Record<string, string> = {
   admin: "ผู้ดูแลระบบ (Admin)",
   doctor: "สัตวแพทย์ (Doctor)",
   reception: "ต้อนรับ (Reception)",
+  staff: "เจ้าหน้าที่ (Staff)",
+  customer: "ผู้ใช้ทั่วไป (Customer)",
 };
 
 export default function AdminPage() {
@@ -126,11 +128,12 @@ export default function AdminPage() {
   const filteredStaff = useMemo(() => {
     const q = staffSearch.trim().toLowerCase();
     return staffsList.filter((s: any) => {
-      if (roleFilter !== "ทั้งหมด" && s.role !== roleFilter) return false;
+      if (roleFilter !== "ทั้งหมด" && (s.role || "customer") !== roleFilter) return false;
       if (!q) return true;
       return (
-        String(s.name || "").toLowerCase().includes(q) ||
-        String(s.email || "").toLowerCase().includes(q)
+        String(s.name || s.displayName || "").toLowerCase().includes(q) ||
+        String(s.email || "").toLowerCase().includes(q) ||
+        String(s.phone || s.phoneNumber || "").toLowerCase().includes(q)
       );
     });
   }, [staffsList, staffSearch, roleFilter]);
@@ -192,8 +195,8 @@ export default function AdminPage() {
     setEditingStaff(staff);
     setEditName(staff.name || staff.displayName || "");
     setEditEmail(staff.email || "");
-    setEditPhone(staff.phone || "");
-    setEditRole(staff.role || "reception");
+    setEditPhone(staff.phone || staff.phoneNumber || "");
+    setEditRole(staff.role || "customer");
   };
 
   const handleSaveEditStaff = async (e: React.FormEvent) => {
@@ -499,12 +502,13 @@ export default function AdminPage() {
                 placeholder="ค้นหาชื่อหรืออีเมลพนักงาน..."
                 className="flex-1 max-w-md"
               />
-              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl w-fit">
+              <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl w-fit">
                 {[
                   { id: "ทั้งหมด", label: "ทั้งหมด" },
                   { id: "admin", label: "Admin" },
                   { id: "doctor", label: "Doctor" },
                   { id: "reception", label: "Reception" },
+                  { id: "customer", label: "ผู้ใช้ทั่วไป" },
                 ].map((r) => (
                   <button
                     key={r.id}
@@ -574,17 +578,21 @@ export default function AdminPage() {
                               </div>
                             </div>
                           </td>
-                          <td className="py-3.5 px-4 text-slate-600 text-xs">{staff.email}</td>
+                          <td className="py-3.5 px-4 text-slate-600 text-xs">
+                            {staff.email || staff.phoneNumber || staff.phone || "-"}
+                          </td>
                           <td className="py-3.5 px-4">
                             <select
-                              value={staff.role || "reception"}
+                              value={staff.role || "customer"}
                               onChange={(e) => handleRoleChange(staff.id, e.target.value)}
-                              disabled={staff.email === user?.email}
+                              disabled={Boolean(staff.email && staff.email === user?.email)}
                               className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 bg-slate-50 text-slate-800 outline-none focus:border-mint-500 disabled:opacity-60 cursor-pointer"
                             >
+                              <option value="customer">{ROLE_LABELS.customer}</option>
                               <option value="doctor">{ROLE_LABELS.doctor}</option>
                               <option value="admin">{ROLE_LABELS.admin}</option>
                               <option value="reception">{ROLE_LABELS.reception}</option>
+                              <option value="staff">{ROLE_LABELS.staff}</option>
                               {staff.role === "owner" && (
                                 <option value="owner">{ROLE_LABELS.owner}</option>
                               )}
@@ -690,12 +698,14 @@ export default function AdminPage() {
                 <select
                   value={editRole}
                   onChange={(e) => setEditRole(e.target.value)}
-                  disabled={editingStaff.email === user?.email}
+                  disabled={Boolean(editingStaff.email && editingStaff.email === user?.email)}
                   className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mint-500/30 disabled:opacity-60"
                 >
+                  <option value="customer">{ROLE_LABELS.customer}</option>
                   <option value="doctor">{ROLE_LABELS.doctor}</option>
                   <option value="admin">{ROLE_LABELS.admin}</option>
                   <option value="reception">{ROLE_LABELS.reception}</option>
+                  <option value="staff">{ROLE_LABELS.staff}</option>
                   {editingStaff.role === "owner" && (
                     <option value="owner">{ROLE_LABELS.owner}</option>
                   )}

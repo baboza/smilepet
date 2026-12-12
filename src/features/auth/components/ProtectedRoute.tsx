@@ -1,6 +1,6 @@
 "use client";
 
-import { useAuth } from "@/features/auth/contexts/AuthContext";
+import { useAuth, STAFF_ROLES } from "@/features/auth/contexts/AuthContext";
 import { useRouter, usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -13,10 +13,12 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!loading) {
       if (!user && !pathname.startsWith("/login")) {
+        setIsReady(false);
         router.push("/login");
-      } else if (user?.role === "customer") {
+      } else if (user && !STAFF_ROLES.has(user.role || "")) {
+        setIsReady(false);
         router.push("/portal");
-      } else {
+      } else if (user) {
         setIsReady(true);
       }
     }

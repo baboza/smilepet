@@ -3,7 +3,16 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { User, onAuthStateChanged } from "firebase/auth";
 import { auth, db } from "@/lib/firebase/config";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc, collection, getDocs, query, where } from "firebase/firestore";
+
+export const STAFF_ROLES = new Set([
+  "superadmin",
+  "owner",
+  "admin",
+  "doctor",
+  "reception",
+  "staff",
+]);
 
 interface AuthUser extends User {
   role?: string;
@@ -32,17 +41,37 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         try {
           // Fetch additional user role from Firestore
           const userDoc = await getDoc(doc(db, "users", firebaseUser.uid));
-          
-          let role = !firebaseUser.email && firebaseUser.phoneNumber ? "customer" : "staff";
+
+          // Default every new/unrecognized user to "customer" (general user), NEVER "staff"
+          let role = "customer";
           let clinicId = "demo-clinic";
 
           if (userDoc.exists()) {
             const data = userDoc.data();
-            role = data.role || "staff";
+            role = data.role || "customer";
             clinicId = data.clinicId || "demo-clinic";
+          } else if (firebaseUser.email) {
+            // Check if admin pre-invited this email as clinic staff in `users`
+            try {
+              const invitedSnap = await getDocs(
+                query(collection(db, "users"), where("email", "==", firebaseUser.email))
+              );
+              const invitedDoc = invitedSnap.docs.find((d) => d.id !== firebaseUser.uid);
+              if (invitedDoc) {
+                const invitedData = invitedDoc.data();
+                if (invitedData.role && STAFF_ROLES.has(invitedData.role)) {
+                  role = invitedData.role;
+                }
+                if (invitedData.clinicId) {
+                  clinicId = invitedData.clinicId;
+                }
+              }
+            } catch {
+              // Ignore lookup error and keep safe default "customer"
+            }
           }
 
-          // Force admin role for specific user
+          // Force admin role for clinic owner
           if (firebaseUser.email === "jirawat.s@msu.ac.th") {
             role = "admin";
           }
