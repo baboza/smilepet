@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { collection, getDocs, limit, orderBy, query } from "firebase/firestore";
 import { db } from "@/lib/firebase/config";
 import { THAI_PROVINCES } from "@/lib/thaiProvinces";
+import { DEFAULT_CMS_POSTS } from "@/lib/cms";
 
 export const revalidate = 3600;
 
@@ -78,19 +79,25 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       getDocs(query(collection(db, "lost_found_posts"), orderBy("createdAt", "desc"), limit(200))),
     ]);
 
-    const postEntries: MetadataRoute.Sitemap = postSnap.docs
+    const remotePosts = postSnap.docs
       .map((d) => d.data() as any)
-      .filter((p) => p.status === "published" && p.slug)
-      .map((p) => ({
-        url: `${baseUrl}/blog/${encodeURIComponent(p.slug)}`,
-        lastModified: p.updatedAt
-          ? new Date(p.updatedAt)
-          : p.createdAt
-            ? new Date(p.createdAt)
-            : new Date(),
-        changeFrequency: "monthly" as const,
-        priority: 0.8,
-      }));
+      .filter((p) => p.status === "published" && p.slug);
+    const remoteSlugs = new Set(remotePosts.map((p) => p.slug));
+    const allBlogPosts = [
+      ...remotePosts,
+      ...DEFAULT_CMS_POSTS.filter((p) => p.status === "published" && !remoteSlugs.has(p.slug)),
+    ];
+
+    const postEntries: MetadataRoute.Sitemap = allBlogPosts.map((p) => ({
+      url: `${baseUrl}/blog/${encodeURIComponent(p.slug)}`,
+      lastModified: p.updatedAt
+        ? new Date(p.updatedAt)
+        : p.createdAt
+          ? new Date(p.createdAt)
+          : new Date(),
+      changeFrequency: "monthly" as const,
+      priority: 0.8,
+    }));
 
     const lostFoundEntries: MetadataRoute.Sitemap = lostFoundSnap.docs.map((d) => {
       const data = d.data() as any;

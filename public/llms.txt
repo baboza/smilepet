@@ -29,6 +29,7 @@
 
 ## บทความดูแลสัตว์เลี้ยง (Veterinary Knowledge Base)
 - [บทความทั้งหมด](https://smilepet.site/blog)
+- [การรักษาเชื้อราและโรคผิวหนังในสุนัข-แมว พร้อมแนวทางการฉีดยากระตุ้นภูมิคุ้มกัน](https://smilepet.site/blog/fungal-skin-immune-guide)
 - [เอดส์แมว (FIV) vs ลิวคีเมีย (FeLV) ต่างกันยังไง?](https://smilepet.site/blog/fiv-felv-cat-guide)
 - [FIP เยื่อบุช่องท้องอักเสบในแมว รักษาด้วย GS](https://smilepet.site/blog/fip-cat-guide)
 - [การขูดหินปูนสุนัขและแมว](https://smilepet.site/blog/dental-scaling-guide)
