@@ -1020,25 +1020,29 @@ export function PosterBuilderClient() {
                 </div>
 
                 {/* Clean Centered Body Text Directly on Canvas */}
-                <div className="text-center mt-4 space-y-1.5 px-2">
+                <div className="text-center mt-4 space-y-1.5 px-2 min-w-0">
                   <p className="text-sm font-black text-slate-950">
                     {isLost
                       ? "ช่วยตามหาน้องกลับบ้านด้วยนะครับ!"
                       : "ช่วยแชร์ตามหาเจ้าของน้องด้วยนะครับ!"}
                   </p>
-                  <p className="text-xs font-bold text-slate-900 leading-snug">
+                  <p className="text-xs font-bold text-slate-900 leading-snug break-words line-clamp-2">
                     พิกัดล่าสุด: จ.{province}
                     {location.trim() ? ` • ${location.trim()}` : " • ระบุจุดที่หาย/พบ"}
                   </p>
-                  <p className="text-[11px] font-medium text-slate-700 leading-snug line-clamp-2">
+                  <p className="text-[11px] font-medium text-slate-700 leading-snug break-words whitespace-pre-line line-clamp-3">
                     {[
-                      breed.trim() && `พันธุ์${breed.trim()}`,
-                      color.trim() && `สี${color.trim()}`,
-                      `วันที่${isLost ? "หาย" : "พบ"} ${formatThaiDate(eventDate)}`,
+                      [
+                        breed.trim() && `พันธุ์${breed.trim()}`,
+                        color.trim() && `สี${color.trim()}`,
+                        `วันที่${isLost ? "หาย" : "พบ"} ${formatThaiDate(eventDate)}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" • "),
                       details.trim(),
                     ]
                       .filter(Boolean)
-                      .join(" • ")}
+                      .join("\n")}
                   </p>
                 </div>
               </div>

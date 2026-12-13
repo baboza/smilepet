@@ -375,26 +375,58 @@ const wrapCenteredCanvasText = (
   lineHeight: number,
   maxLines = 2
 ): number => {
-  const segments = segmentThaiText(text);
-  let line = "";
-  let lineCount = 0;
-  let currentY = y;
+  const paragraphs = text.replace(/\r\n/g, "\n").split("\n");
+  const lines: string[] = [];
 
-  for (let i = 0; i < segments.length; i++) {
-    const token = segments[i];
-    const testLine = line + token;
-    if (ctx.measureText(testLine).width > maxWidth && line.trim()) {
-      ctx.fillText(line.trim(), centerX, currentY);
-      line = token.trimStart();
-      currentY += lineHeight;
-      lineCount++;
-      if (lineCount >= maxLines) return currentY;
-    } else {
-      line = testLine;
+  for (const para of paragraphs) {
+    const trimmedPara = para.trim();
+    if (!trimmedPara) continue;
+    const segments = segmentThaiText(trimmedPara);
+    let currentLine = "";
+
+    for (const token of segments) {
+      const testLine = currentLine + token;
+      if (ctx.measureText(testLine).width <= maxWidth) {
+        currentLine = testLine;
+        continue;
+      }
+
+      if (currentLine.trim()) {
+        lines.push(currentLine.trim());
+        currentLine = token.trimStart();
+      } else {
+        // Token itself is wider than maxWidth — split by grapheme/char so it never overflows
+        let chunk = "";
+        for (const ch of Array.from(token)) {
+          if (ctx.measureText(chunk + ch).width > maxWidth && chunk) {
+            lines.push(chunk);
+            chunk = ch;
+          } else {
+            chunk += ch;
+          }
+        }
+        currentLine = chunk;
+      }
+    }
+
+    if (currentLine.trim()) {
+      lines.push(currentLine.trim());
     }
   }
-  if (line.trim() && lineCount < maxLines) {
-    ctx.fillText(line.trim(), centerX, currentY);
+
+  const truncated = lines.length > maxLines;
+  const visibleLines = lines.slice(0, maxLines);
+  if (truncated && visibleLines.length > 0) {
+    let last = visibleLines[visibleLines.length - 1];
+    while (last.length > 1 && ctx.measureText(`${last}…`).width > maxWidth) {
+      last = last.slice(0, -1);
+    }
+    visibleLines[visibleLines.length - 1] = `${last.trimEnd()}…`;
+  }
+
+  let currentY = y;
+  for (const l of visibleLines) {
+    ctx.fillText(l, centerX, currentY);
     currentY += lineHeight;
   }
   return currentY;
@@ -737,28 +769,30 @@ async function renderLostFoundPosterCanvas(
     .filter(Boolean)
     .join(" • ");
   ctx.fillStyle = palette.bodyText;
-  ctx.font = `700 32px ${FONT}`;
+  ctx.font = `700 30px ${FONT}`;
   const afterLocY = wrapCenteredCanvasText(
     ctx,
     `พิกัดล่าสุด: ${locLine}`,
     W / 2,
-    998,
+    992,
     W - 140,
-    42,
+    40,
     2
   );
 
-  // Traits & Details centered cleanly
+  // Traits & Details centered cleanly (auto-fit remaining vertical space before bottom bar)
   const traitBits = [
     post.breed ? `พันธุ์${post.breed}` : null,
     post.color ? `สี${post.color}` : null,
     post.eventDate ? `วันที่${isLost ? "หาย" : "พบ"} ${formatThaiDate(post.eventDate)}` : null,
   ].filter(Boolean);
-  const subDetails = [traitBits.join(" • "), post.details?.trim()].filter(Boolean).join(" — ");
+  const subDetails = [traitBits.join(" • "), post.details?.trim()].filter(Boolean).join("\n");
   if (subDetails) {
+    const remainingHeight = 1156 - afterLocY;
+    const detailLines = remainingHeight >= 96 ? 3 : 2;
     ctx.fillStyle = palette.subText;
-    ctx.font = `600 26px ${FONT}`;
-    wrapCenteredCanvasText(ctx, subDetails, W / 2, afterLocY + 8, W - 140, 36, 2);
+    ctx.font = `600 24px ${FONT}`;
+    wrapCenteredCanvasText(ctx, subDetails, W / 2, afterLocY + 6, W - 140, 33, detailLines);
   }
 
   // 7. Full-Bleed Edge-to-Edge High-Impact Bottom Call Bar + QR Code (1175..1350px)
