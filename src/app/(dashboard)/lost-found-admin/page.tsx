@@ -169,6 +169,7 @@ export default function LostFoundAdminPage() {
   const [reward, setReward] = useState("");
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState("");
 
@@ -410,6 +411,7 @@ export default function LostFoundAdminPage() {
     setReward("");
     setContactName("");
     setContactPhone("");
+    setSourceUrl("");
     setPhotoFile(null);
     setPhotoPreview("");
     setFormOpen(true);
@@ -430,7 +432,8 @@ export default function LostFoundAdminPage() {
     setDetails(post.details || "");
     setReward(post.reward || "");
     setContactName(post.contactName || "");
-    setContactPhone(post.contactPhone || "");
+    setContactPhone(post.contactPhone === "ติดต่อผ่านโพสต์ต้นทาง" ? "" : post.contactPhone || "");
+    setSourceUrl(post.sourceUrl || "");
     setPhotoFile(null);
     setPhotoPreview(post.imageUrl || "");
     setFormOpen(true);
@@ -438,8 +441,8 @@ export default function LostFoundAdminPage() {
 
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!location.trim() || !contactPhone.trim()) {
-      alert("กรุณากรอกจุดสังเกตที่หาย/พบ และเบอร์ติดต่อ");
+    if (!location.trim() || (!contactPhone.trim() && !sourceUrl.trim())) {
+      alert("กรุณากรอกจุดสังเกตที่หาย/พบ และระบุเบอร์ติดต่อ หรือ ลิงก์โพสต์ต้นทาง Facebook อย่างน้อย 1 อย่าง");
       return;
     }
     setIsSaving(true);
@@ -450,6 +453,8 @@ export default function LostFoundAdminPage() {
         imageUrl = await uploadImage(compressed, `lost_found/${Date.now()}_${compressed.name}`);
       }
       const nowIso = new Date().toISOString();
+      const cleanSourceUrl = sourceUrl.trim();
+      const cleanPhone = contactPhone.trim();
       const payload = {
         type: postType,
         petName: petName.trim(),
@@ -463,8 +468,9 @@ export default function LostFoundAdminPage() {
         eventDate,
         details: details.trim(),
         reward: postType === "lost" ? reward.trim() : "",
-        contactName: contactName.trim() || "ติดต่อคลินิก / ผู้แจ้ง",
-        contactPhone: contactPhone.trim(),
+        contactName: contactName.trim() || (cleanSourceUrl ? "โพสต์สาธารณะ (Facebook)" : "ติดต่อคลินิก / ผู้แจ้ง"),
+        contactPhone: cleanPhone || "ติดต่อผ่านโพสต์ต้นทาง",
+        sourceUrl: cleanSourceUrl,
         imageUrl,
         updatedAt: nowIso,
       };
@@ -1544,16 +1550,30 @@ export default function LostFoundAdminPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">เบอร์โทร *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  เบอร์โทร (เว้นว่างได้หากใส่ลิงก์โพสต์ต้นทาง)
+                </label>
                 <input
                   type="tel"
-                  required
                   value={contactPhone}
                   onChange={(e) => setContactPhone(e.target.value)}
                   placeholder="09x-xxx-xxxx"
                   className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                ลิงก์โพสต์ต้นทาง Facebook (ใช้แทนเบอร์โทรเพื่อเซฟ PDPA)
+              </label>
+              <input
+                type="url"
+                value={sourceUrl}
+                onChange={(e) => setSourceUrl(e.target.value)}
+                placeholder="https://www.facebook.com/groups/.../posts/..."
+                className="w-full px-3 py-2 text-xs border border-blue-200 rounded-xl bg-blue-50/40 focus:bg-white"
+              />
             </div>
 
             {postType === "lost" && (

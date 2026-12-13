@@ -17,6 +17,7 @@ export interface LostFoundPost {
   reward: string;
   contactName: string;
   contactPhone: string;
+  sourceUrl?: string;
   imageUrl: string;
   petId?: string;
   authorUid?: string;
@@ -753,19 +754,26 @@ export async function generateLostFoundPoster(post: LostFoundPost): Promise<void
   ctx.fill();
   drawVectorPhone(ctx, 112, footerY + footerH / 2, 34, "#ffffff");
 
-  // Contact Label & Giant Phone Number
+  // Contact Label & Giant Phone Number (or Source Link CTA)
+  const hasDirectPhone = Boolean(post.contactPhone && /\d{6,}/.test(post.contactPhone));
   ctx.textAlign = "left";
   ctx.fillStyle = "#cbd5e1";
   ctx.font = `600 22px ${FONT}`;
   ctx.fillText(
-    `พบเห็นกรุณาโทรแจ้งทันที${post.contactName ? ` (${post.contactName})` : ""}`,
+    hasDirectPhone
+      ? `พบเห็นกรุณาโทรแจ้งทันที${post.contactName ? ` (${post.contactName})` : ""}`
+      : "เคสแชร์พิกัดจากโพสต์สาธารณะ (สแกน QR ดูต้นทาง)",
     168,
     footerY + 52
   );
 
   ctx.fillStyle = "#ffffff";
-  ctx.font = `800 54px ${FONT}`;
-  ctx.fillText(post.contactPhone, 168, footerY + 114);
+  ctx.font = hasDirectPhone ? `800 54px ${FONT}` : `800 36px ${FONT}`;
+  ctx.fillText(
+    hasDirectPhone ? post.contactPhone : "ติดต่อผ่านโพสต์ต้นทาง FB",
+    168,
+    footerY + (hasDirectPhone ? 114 : 108)
+  );
 
   ctx.fillStyle = "#34d399";
   ctx.font = `700 20px ${FONT}`;

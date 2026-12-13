@@ -49,6 +49,7 @@ import {
   SlidersHorizontal,
   Home,
   Image as ImageIcon,
+  ExternalLink,
 } from "lucide-react";
 
 const LostFoundMap = dynamic(() => import("@/components/lost-found/LostFoundMap"), {
@@ -703,13 +704,25 @@ export function FindFeedClient({ initialPosts }: { initialPosts: LostFoundPost[]
                       {/* IG Action Icons Row (sibling of Link, no nested <a>) */}
                       <div className="px-3.5 pt-2.5 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-3 text-slate-700">
-                          <a
-                            href={`tel:${post.contactPhone}`}
-                            title={`โทร ${post.contactPhone}`}
-                            className="inline-flex items-center gap-1 hover:text-mint-600 transition"
-                          >
-                            <Phone size={18} strokeWidth={1.9} />
-                          </a>
+                          {post.sourceUrl && !(post.contactPhone && /\d{6,}/.test(post.contactPhone)) ? (
+                            <a
+                              href={post.sourceUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="ดูโพสต์ต้นทางบน Facebook"
+                              className="inline-flex items-center gap-1 text-[#1877F2] hover:text-[#166fe5] transition"
+                            >
+                              <ExternalLink size={18} strokeWidth={1.9} />
+                            </a>
+                          ) : (
+                            <a
+                              href={`tel:${post.contactPhone}`}
+                              title={`โทร ${post.contactPhone}`}
+                              className="inline-flex items-center gap-1 hover:text-mint-600 transition"
+                            >
+                              <Phone size={18} strokeWidth={1.9} />
+                            </a>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleDownloadPoster(post)}

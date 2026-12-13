@@ -353,13 +353,25 @@ export default function LostFoundPostDetailPage({
               )}
 
               <div className="flex flex-wrap items-center gap-2">
-                <a
-                  href={`tel:${post.contactPhone}`}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-mint-600 hover:bg-mint-700 text-white text-xs font-bold shadow-xs"
-                >
-                  <Phone size={14} /> โทร {post.contactPhone}
-                  {post.contactName ? ` (${post.contactName})` : ""}
-                </a>
+                {post.sourceUrl && (
+                  <a
+                    href={post.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1877F2] hover:bg-[#166fe5] text-white text-xs font-bold shadow-xs"
+                  >
+                    <ExternalLink size={14} /> ดูโพสต์ต้นทางบน Facebook
+                  </a>
+                )}
+                {post.contactPhone && /\d{6,}/.test(post.contactPhone) && (
+                  <a
+                    href={`tel:${post.contactPhone}`}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-mint-600 hover:bg-mint-700 text-white text-xs font-bold shadow-xs"
+                  >
+                    <Phone size={14} /> โทร {post.contactPhone}
+                    {post.contactName ? ` (${post.contactName})` : ""}
+                  </a>
+                )}
                 <button
                   onClick={async () => {
                     setIsGeneratingPoster(true);
