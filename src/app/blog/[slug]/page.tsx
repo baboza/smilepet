@@ -143,6 +143,35 @@ export default function BlogPostDetailPage({
         )}
 
         <div className="mt-8 space-y-4">
+          {/* Internal SEO Cross-Link to SmilePet Find */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-xs font-bold uppercase tracking-wider text-mint-700">
+                SmilePet Find • บริการฟรี 77 จังหวัด
+              </p>
+              <p className="text-sm sm:text-base font-extrabold text-slate-900">
+                ศูนย์แจ้งหมาหาย แมวหาย และเครื่องมือสร้างโปสเตอร์ตามหาฟรี
+              </p>
+              <p className="text-xs text-slate-500">
+                ปักหมุดแผนที่ GPS แจ้งเบาะแสใกล้เคียง และสร้างรูปป้ายประกาศแชร์ Facebook/LINE ได้ทันที
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <Link
+                href="/find"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors"
+              >
+                แจ้งสัตว์หาย / พบหลง
+              </Link>
+              <Link
+                href="/find/poster"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-mint-50 hover:bg-mint-100 border border-mint-200 text-mint-800 text-xs font-bold transition-colors"
+              >
+                สร้างโปสเตอร์ฟรี
+              </Link>
+            </div>
+          </div>
+
           <CoffeeSupportBanner />
         </div>
       </main>

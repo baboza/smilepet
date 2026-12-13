@@ -142,12 +142,20 @@ export default function LostDogGuidePage() {
                 ลงประกาศฟรี 77 จังหวัด ปักหมุดแผนที่ และดาวน์โหลดรูป Poster แชร์เข้ากลุ่ม Facebook/LINE ทันที
               </p>
             </div>
-            <Link
-              href="/find/post?type=lost"
-              className="inline-flex items-center justify-center gap-1.5 px-5 py-3 rounded-full bg-mint-500 hover:bg-mint-600 text-white text-xs font-extrabold shrink-0"
-            >
-              แจ้งหมาหายทันที <ArrowRight size={14} />
-            </Link>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <Link
+                href="/find/post?type=lost"
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-3 rounded-full bg-mint-500 hover:bg-mint-600 text-white text-xs font-extrabold"
+              >
+                แจ้งหมาหายทันที <ArrowRight size={14} />
+              </Link>
+              <Link
+                href="/find/poster"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-bold"
+              >
+                สร้างโปสเตอร์ฟรี
+              </Link>
+            </div>
           </div>
 
           <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">

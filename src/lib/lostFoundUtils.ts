@@ -307,6 +307,18 @@ const loadImageForCanvas = (src: string): Promise<HTMLImageElement | null> => {
   });
 };
 
+const segmentThaiText = (text: string): string[] => {
+  if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+    try {
+      const seg = new (Intl as any).Segmenter("th", { granularity: "word" });
+      return Array.from(seg.segment(text), (s: any) => s.segment as string);
+    } catch {
+      // Fallback below
+    }
+  }
+  return text.split(/(\s+)/);
+};
+
 const wrapCanvasText = (
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -316,16 +328,17 @@ const wrapCanvasText = (
   lineHeight: number,
   maxLines = 3
 ): number => {
-  const words = text.split(/\s+/);
+  const segments = segmentThaiText(text);
   let line = "";
   let lineCount = 0;
   let currentY = y;
 
-  for (let i = 0; i < words.length; i++) {
-    const testLine = line ? `${line} ${words[i]}` : words[i];
-    if (ctx.measureText(testLine).width > maxWidth && line) {
-      ctx.fillText(line, x, currentY);
-      line = words[i];
+  for (let i = 0; i < segments.length; i++) {
+    const token = segments[i];
+    const testLine = line + token;
+    if (ctx.measureText(testLine).width > maxWidth && line.trim()) {
+      ctx.fillText(line.trim(), x, currentY);
+      line = token.trimStart();
       currentY += lineHeight;
       lineCount++;
       if (lineCount >= maxLines) return currentY;
@@ -333,19 +346,113 @@ const wrapCanvasText = (
       line = testLine;
     }
   }
-  if (line && lineCount < maxLines) {
-    ctx.fillText(line, x, currentY);
+  if (line.trim() && lineCount < maxLines) {
+    ctx.fillText(line.trim(), x, currentY);
     currentY += lineHeight;
   }
   return currentY;
 };
 
+const drawVectorMapPin = (
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  color: string
+) => {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(cx, cy - size * 0.18, size * 0.36, Math.PI, 0, false);
+  ctx.bezierCurveTo(
+    cx + size * 0.36,
+    cy + size * 0.14,
+    cx,
+    cy + size * 0.48,
+    cx,
+    cy + size * 0.54
+  );
+  ctx.bezierCurveTo(
+    cx,
+    cy + size * 0.48,
+    cx - size * 0.36,
+    cy + size * 0.14,
+    cx - size * 0.36,
+    cy - size * 0.18
+  );
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.arc(cx, cy - size * 0.18, size * 0.14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+};
+
+const drawVectorCalendar = (
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  color: string
+) => {
+  const s = size * 0.44;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.roundRect(cx - s, cy - s * 0.85, s * 2, s * 1.85, 4);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx - s, cy - s * 0.25);
+  ctx.lineTo(cx + s, cy - s * 0.25);
+  ctx.moveTo(cx - s * 0.45, cy - s * 1.15);
+  ctx.lineTo(cx - s * 0.45, cy - s * 0.6);
+  ctx.moveTo(cx + s * 0.45, cy - s * 1.15);
+  ctx.lineTo(cx + s * 0.45, cy - s * 0.6);
+  ctx.stroke();
+  ctx.restore();
+};
+
+const drawVectorPhone = (
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  color: string
+) => {
+  ctx.save();
+  ctx.translate(cx, cy);
+  const scale = size / 24;
+  ctx.scale(scale, scale);
+  ctx.translate(-12, -12);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.3;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  const path = new Path2D(
+    "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"
+  );
+  ctx.stroke(path);
+  ctx.restore();
+};
+
 /**
- * Generate a 1080x1350 social-shareable Lost/Found pet poster using HTML5 Canvas.
+ * Generate a 1080x1350 high-impact social-shareable Lost/Found pet poster using HTML5 Canvas.
  */
 export async function generateLostFoundPoster(post: LostFoundPost): Promise<void> {
+  if (typeof document !== "undefined" && document.fonts?.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Proceed even if font readiness fails
+    }
+  }
+
   const W = 1080;
   const H = 1350;
+  const FONT = '"Anuphan", "Prompt", "Sukhumvit Set", "Thonburi", sans-serif';
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
@@ -355,86 +462,83 @@ export async function generateLostFoundPoster(post: LostFoundPost): Promise<void
   const isReunited = post.status === "reunited";
   const isLost = post.type === "lost";
 
-  const gradStart = isReunited ? "#16a34a" : isLost ? "#f43f5e" : "#10b981";
-  const gradEnd = isReunited ? "#0d9488" : isLost ? "#be123c" : "#047857";
-  const bgTint = isReunited ? "#f0fdf4" : isLost ? "#fff5f7" : "#ecfdf5";
-  const pillBg = isReunited ? "#dcfce7" : isLost ? "#ffe4e6" : "#d1fae5";
-  const pillText = isReunited ? "#15803d" : isLost ? "#be123c" : "#047857";
+  const accentPrimary = isReunited ? "#16a34a" : isLost ? "#e11d48" : "#059669";
+  const accentDark = isReunited ? "#0f766e" : isLost ? "#9f1239" : "#065f46";
+  const accentSoft = isReunited ? "#dcfce7" : isLost ? "#ffe4e6" : "#d1fae5";
+  const accentText = isReunited ? "#15803d" : isLost ? "#be123c" : "#047857";
 
-  // Soft pastel gradient background
-  const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-  bgGrad.addColorStop(0, bgTint);
-  bgGrad.addColorStop(0.45, "#ffffff");
-  bgGrad.addColorStop(1, bgTint);
-  ctx.fillStyle = bgGrad;
+  // Clean crisp off-white canvas
+  ctx.fillStyle = "#f8fafc";
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle decorative background circles
-  ctx.fillStyle = pillBg;
-  ctx.globalAlpha = 0.55;
-  ctx.beginPath();
-  ctx.arc(980, 260, 140, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(90, 1120, 120, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-
-  // Top Gradient Banner with curved bottom feel
-  const headerGrad = ctx.createLinearGradient(0, 0, W, 195);
-  headerGrad.addColorStop(0, gradStart);
-  headerGrad.addColorStop(1, gradEnd);
+  // 1. High-Impact Top Masthead Banner
+  const headerH = 196;
+  const headerGrad = ctx.createLinearGradient(0, 0, W, headerH);
+  headerGrad.addColorStop(0, accentPrimary);
+  headerGrad.addColorStop(1, accentDark);
   ctx.fillStyle = headerGrad;
-  ctx.beginPath();
-  ctx.roundRect(0, 0, W, 185, [0, 0, 36, 36]);
-  ctx.fill();
+  ctx.fillRect(0, 0, W, headerH);
 
-  ctx.fillStyle = "#ffffff";
-  ctx.textAlign = "center";
-  ctx.font = "800 54px sans-serif";
-  ctx.fillText(
-    isReunited
-      ? "🎉 เจอตัวแล้ว / กลับบ้านแล้ว!"
-      : isLost
-        ? "🚨 ประกาศตามหาสัตว์เลี้ยงหาย"
-        : "🐾 ประกาศพบสัตว์เลี้ยงพลัดหลง",
-    W / 2,
-    88
-  );
-
-  // White pill subtitle
-  ctx.fillStyle = "rgba(255,255,255,0.2)";
-  ctx.beginPath();
-  ctx.roundRect(W / 2 - 280, 112, 560, 44, 22);
-  ctx.fill();
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 24px sans-serif";
-  ctx.fillText("SmilePet Find • ช่วยตามหาสัตว์หาย 77 จังหวัด", W / 2, 142);
-
-  // Polaroid-style Photo Card with soft drop shadow
-  const cardX = 64;
-  const cardY = 215;
-  const cardW = W - 128;
-  const cardH = 540;
-
+  // Subtle diagonal light sheen on header
   ctx.save();
-  ctx.shadowColor = "rgba(15, 23, 42, 0.14)";
-  ctx.shadowBlur = 28;
-  ctx.shadowOffsetY = 10;
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = "rgba(255,255,255,0.06)";
   ctx.beginPath();
-  ctx.roundRect(cardX, cardY, cardW, cardH, 32);
+  ctx.moveTo(W * 0.62, 0);
+  ctx.lineTo(W, 0);
+  ctx.lineTo(W, headerH);
+  ctx.lineTo(W * 0.45, headerH);
+  ctx.closePath();
   ctx.fill();
   ctx.restore();
 
-  const photoX = cardX + 14;
-  const photoY = cardY + 14;
-  const photoW = cardW - 28;
-  const photoH = cardH - 28;
-
-  ctx.fillStyle = "#f1f5f9";
+  // Eyebrow urgency pill
+  const eyebrowText = isReunited
+    ? "ข่าวดี • พาน้องกลับบ้านสำเร็จแล้ว"
+    : isLost
+      ? "URGENT • ช่วยแชร์ตามหาน้องกลับบ้าน"
+      : "FOUND PET • ช่วยแชร์ตามหาเจ้าของ";
+  ctx.font = `700 22px ${FONT}`;
+  const eyebrowW = ctx.measureText(eyebrowText).width + 44;
+  ctx.fillStyle = isLost ? "#fef08a" : "rgba(255,255,255,0.2)";
   ctx.beginPath();
-  ctx.roundRect(photoX, photoY, photoW, photoH, 24);
+  ctx.roundRect((W - eyebrowW) / 2, 24, eyebrowW, 40, 20);
+  ctx.fill();
+  ctx.fillStyle = isLost ? "#881337" : "#ffffff";
+  ctx.textAlign = "center";
+  ctx.fillText(eyebrowText, W / 2, 52);
+
+  // Giant Masthead Title
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `800 66px ${FONT}`;
+  ctx.fillText(
+    isReunited
+      ? "เจอตัวแล้ว กลับบ้านแล้ว!"
+      : isLost
+        ? "ประกาศตามหาสัตว์หาย"
+        : "ประกาศพบสัตว์พลัดหลง",
+    W / 2,
+    136
+  );
+
+  // 2. Hero Photo Frame (Overlapping header for modern editorial depth)
+  const photoX = 44;
+  const photoY = 166;
+  const photoW = W - 88;
+  const photoH = 610;
+
+  ctx.save();
+  ctx.shadowColor = "rgba(15, 23, 42, 0.2)";
+  ctx.shadowBlur = 32;
+  ctx.shadowOffsetY = 12;
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.roundRect(photoX - 10, photoY - 10, photoW + 20, photoH + 20, 34);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = "#e2e8f0";
+  ctx.beginPath();
+  ctx.roundRect(photoX, photoY, photoW, photoH, 26);
   ctx.fill();
 
   if (post.imageUrl) {
@@ -442,7 +546,7 @@ export async function generateLostFoundPoster(post: LostFoundPost): Promise<void
     if (img) {
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(photoX, photoY, photoW, photoH, 24);
+      ctx.roundRect(photoX, photoY, photoW, photoH, 26);
       ctx.clip();
 
       // Soft blurred cover backdrop so portrait photos never have harsh bars
@@ -450,8 +554,8 @@ export async function generateLostFoundPoster(post: LostFoundPost): Promise<void
       const coverW = img.width * coverScale;
       const coverH = img.height * coverScale;
       ctx.save();
-      ctx.filter = "blur(22px)";
-      ctx.globalAlpha = 0.42;
+      ctx.filter = "blur(26px)";
+      ctx.globalAlpha = 0.5;
       ctx.drawImage(
         img,
         photoX + (photoW - coverW) / 2,
@@ -461,123 +565,139 @@ export async function generateLostFoundPoster(post: LostFoundPost): Promise<void
       );
       ctx.restore();
 
-      // Sharp contain foreground so the pet's head/face is NEVER cropped
+      // Sharp contain foreground so the pet's face is NEVER cropped
       const containScale = Math.min(photoW / img.width, photoH / img.height);
       const drawW = img.width * containScale;
       const drawH = img.height * containScale;
-      const dx = photoX + (photoW - drawW) / 2;
-      const dy = photoY + (photoH - drawH) / 2;
-      ctx.drawImage(img, dx, dy, drawW, drawH);
+      ctx.drawImage(
+        img,
+        photoX + (photoW - drawW) / 2,
+        photoY + (photoH - drawH) / 2,
+        drawW,
+        drawH
+      );
+
+      // Sleek bottom vignette overlay for crisp Pet Name & Province typography
+      const vignette = ctx.createLinearGradient(0, photoY + photoH - 180, 0, photoY + photoH);
+      vignette.addColorStop(0, "rgba(15, 23, 42, 0)");
+      vignette.addColorStop(0.5, "rgba(15, 23, 42, 0.58)");
+      vignette.addColorStop(1, "rgba(15, 23, 42, 0.88)");
+      ctx.fillStyle = vignette;
+      ctx.fillRect(photoX, photoY + photoH - 180, photoW, 180);
+
       ctx.restore();
     }
   } else {
     ctx.fillStyle = "#94a3b8";
-    ctx.font = "bold 40px sans-serif";
+    ctx.font = `700 36px ${FONT}`;
     ctx.textAlign = "center";
-    const fallbackEmoji =
-      post.species === "แมว"
-        ? "🐱"
-        : post.species === "นก"
-          ? "🦜"
-          : post.species === "สุนัข"
-            ? "🐶"
-            : "🐾";
-    ctx.fillText(`${fallbackEmoji} ไม่มีรูปภาพ`, W / 2, photoY + photoH / 2);
+    ctx.fillText("ยังไม่ได้แนบรูปภาพ", W / 2, photoY + photoH / 2);
   }
 
-  // Floating Province Badge on Photo bottom-left
-  const provinceLabel = `📍 จ.${post.province || "มหาสารคาม"}`;
-  ctx.font = "bold 24px sans-serif";
-  const provWidth = Math.min(360, ctx.measureText(provinceLabel).width + 44);
-  ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+  // Top-left Province pill on Photo
+  const provText = `จ.${post.province || "มหาสารคาม"}`;
+  ctx.font = `700 24px ${FONT}`;
+  const provW = Math.min(360, ctx.measureText(provText).width + 66);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
   ctx.beginPath();
-  ctx.roundRect(photoX + 20, photoY + photoH - 64, provWidth, 46, 23);
+  ctx.roundRect(photoX + 20, photoY + 20, provW, 48, 24);
   ctx.fill();
+  drawVectorMapPin(ctx, photoX + 46, photoY + 44, 24, "#34d399");
   ctx.fillStyle = "#ffffff";
   ctx.textAlign = "left";
-  ctx.fillText(provinceLabel, photoX + 40, photoY + photoH - 33);
+  ctx.fillText(provText, photoX + 66, photoY + 52);
 
-  // Floating Reward Ribbon on Photo top-right
+  // Top-right High-Contrast Reward Badge on Photo
   if (post.reward && !isReunited) {
-    const rewardText = `🎁 สินน้ำใจ ${post.reward}`;
-    ctx.font = "bold 24px sans-serif";
-    const rw = Math.min(420, ctx.measureText(rewardText).width + 44);
-    ctx.fillStyle = "#f59e0b";
+    const rewardText = `มีสินน้ำใจ ${post.reward}`;
+    ctx.font = `800 28px ${FONT}`;
+    const rw = Math.min(460, ctx.measureText(rewardText).width + 52);
+    ctx.save();
+    ctx.shadowColor = "rgba(245, 158, 11, 0.45)";
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = "#facc15";
     ctx.beginPath();
-    ctx.roundRect(photoX + photoW - rw - 20, photoY + 20, rw, 48, 24);
+    ctx.roundRect(photoX + photoW - rw - 20, photoY + 18, rw, 54, 27);
     ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(photoX + photoW - rw - 20, photoY + 18, rw, 54, 27);
+    ctx.stroke();
+
     ctx.fillStyle = "#451a03";
     ctx.textAlign = "center";
-    ctx.fillText(rewardText, photoX + photoW - rw / 2 - 20, photoY + 52);
+    ctx.fillText(rewardText, photoX + photoW - rw / 2 - 20, photoY + 55);
   }
 
-  // Details Card Container
-  const infoY = 782;
+  // Bottom-left Giant Pet Name + Species Badge overlaid cleanly on vignette
+  const titleText = post.petName ? post.petName : `พบ${post.species}พลัดหลง`;
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `800 58px ${FONT}`;
+  ctx.fillText(titleText, photoX + 28, photoY + photoH - 30);
+
+  const spBadge = post.species;
+  ctx.font = `800 26px ${FONT}`;
+  const spW = ctx.measureText(spBadge).width + 44;
+  ctx.fillStyle = accentPrimary;
+  ctx.beginPath();
+  ctx.roundRect(photoX + photoW - spW - 24, photoY + photoH - 72, spW, 48, 24);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "center";
+  ctx.fillText(spBadge, photoX + photoW - spW / 2 - 24, photoY + photoH - 39);
+
+  // 3. Clean Editorial Info Card (802..1122px)
+  const infoY = 804;
+  const infoH = 318;
   ctx.save();
-  ctx.shadowColor = "rgba(15, 23, 42, 0.06)";
-  ctx.shadowBlur = 18;
+  ctx.shadowColor = "rgba(15, 23, 42, 0.05)";
+  ctx.shadowBlur = 16;
   ctx.shadowOffsetY = 4;
   ctx.fillStyle = "#ffffff";
   ctx.beginPath();
-  ctx.roundRect(64, infoY, W - 128, 355, 28);
+  ctx.roundRect(44, infoY, W - 88, infoH, 28);
   ctx.fill();
   ctx.restore();
-  ctx.strokeStyle = pillBg;
+  ctx.strokeStyle = "#e2e8f0";
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(64, infoY, W - 128, 355, 28);
+  ctx.roundRect(44, infoY, W - 88, infoH, 28);
   ctx.stroke();
 
-  // Pet Name & Species Badge
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#0f172a";
-  ctx.font = "800 48px sans-serif";
-  const titleText = post.petName
-    ? `${post.petName}`
-    : `พบ${post.species}พลัดหลง`;
-  ctx.fillText(titleText, 98, infoY + 66);
-
-  // Species pill next to name or right-aligned
-  const spBadge = post.species;
-  ctx.font = "bold 24px sans-serif";
-  const spW = ctx.measureText(spBadge).width + 38;
-  ctx.fillStyle = pillBg;
-  ctx.beginPath();
-  ctx.roundRect(W - 98 - spW, infoY + 26, spW, 46, 23);
-  ctx.fill();
-  ctx.fillStyle = pillText;
-  ctx.textAlign = "center";
-  ctx.fillText(spBadge, W - 98 - spW / 2, infoY + 57);
-
-  // Trait Pills Row
+  // Trait Chips Row
   ctx.textAlign = "left";
   const traitList = [
-    post.breed ? `พันธุ์: ${post.breed}` : null,
-    post.color ? `สี: ${post.color}` : null,
-    post.gender && post.gender !== "ไม่ทราบ" ? `เพศ: ${post.gender}` : null,
+    post.breed ? `พันธุ์ ${post.breed}` : null,
+    post.color ? `สี ${post.color}` : null,
+    post.gender && post.gender !== "ไม่ทราบ" && post.gender !== "ไม่ระบุ"
+      ? `เพศ${post.gender}`
+      : null,
   ].filter(Boolean) as string[];
 
-  let chipX = 98;
-  const chipY = infoY + 94;
-  ctx.font = "bold 24px sans-serif";
+  let chipX = 76;
+  const chipY = infoY + 26;
+  ctx.font = `700 24px ${FONT}`;
   for (const t of traitList) {
-    const cw = ctx.measureText(t).width + 32;
-    if (chipX + cw > W - 98) break;
-    ctx.fillStyle = "#f8fafc";
+    const cw = ctx.measureText(t).width + 36;
+    if (chipX + cw > W - 76) break;
+    ctx.fillStyle = accentSoft;
     ctx.beginPath();
-    ctx.roundRect(chipX, chipY, cw, 44, 14);
+    ctx.roundRect(chipX, chipY, cw, 44, 22);
     ctx.fill();
-    ctx.strokeStyle = "#e2e8f0";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.fillStyle = "#334155";
-    ctx.fillText(t, chipX + 16, chipY + 30);
+    ctx.fillStyle = accentText;
+    ctx.fillText(t, chipX + 18, chipY + 30);
     chipX += cw + 12;
   }
 
-  // Location & Date
+  // Location Row with Vector Pin
+  const locY = traitList.length > 0 ? infoY + 114 : infoY + 62;
+  drawVectorMapPin(ctx, 90, locY - 8, 28, accentPrimary);
   ctx.fillStyle = "#0f172a";
-  ctx.font = "bold 28px sans-serif";
+  ctx.font = `800 30px ${FONT}`;
   const locLine = [
     post.province ? `จ.${post.province}` : null,
     post.area || null,
@@ -585,58 +705,84 @@ export async function generateLostFoundPoster(post: LostFoundPost): Promise<void
   ]
     .filter(Boolean)
     .join(" • ");
-  ctx.fillText(`📍 ${locLine}`, 98, infoY + 188);
+  wrapCanvasText(ctx, locLine, 118, locY, W - 196, 38, 1);
 
-  ctx.fillStyle = "#64748b";
-  ctx.font = "600 24px sans-serif";
+  // Date Row with Vector Calendar
+  const dateY = locY + 48;
+  drawVectorCalendar(ctx, 90, dateY - 9, 24, "#64748b");
+  ctx.fillStyle = "#475569";
+  ctx.font = `600 25px ${FONT}`;
   ctx.fillText(
-    `📅 วันที่${isLost ? "หาย" : "พบ"}: ${formatThaiDate(post.eventDate)}`,
-    98,
-    infoY + 230
+    `วันที่${isLost ? "หาย" : "พบ"}: ${formatThaiDate(post.eventDate)}`,
+    118,
+    dateY
   );
 
-  // Extra details
+  // Subtle horizontal divider + Details
   if (post.details) {
-    ctx.fillStyle = "#475569";
-    ctx.font = "500 24px sans-serif";
-    wrapCanvasText(ctx, post.details, 98, infoY + 276, W - 196, 34, 2);
+    const divY = dateY + 24;
+    ctx.strokeStyle = "#f1f5f9";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(76, divY);
+    ctx.lineTo(W - 76, divY);
+    ctx.stroke();
+
+    ctx.fillStyle = "#334155";
+    ctx.font = `500 25px ${FONT}`;
+    wrapCanvasText(ctx, post.details, 76, divY + 38, W - 152, 36, 2);
   }
 
-  // Contact CTA Footer Gradient Card
-  const footerGrad = ctx.createLinearGradient(64, 1162, W - 64, 1300);
-  footerGrad.addColorStop(0, "#14532d");
-  footerGrad.addColorStop(1, "#065f46");
-  ctx.fillStyle = footerGrad;
+  // 4. Giant High-Contrast Phone CTA Footer (1144..1312px)
+  const footerY = 1144;
+  const footerH = 164;
+  ctx.save();
+  ctx.shadowColor = "rgba(15, 23, 42, 0.18)";
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 8;
+  ctx.fillStyle = "#0f172a";
   ctx.beginPath();
-  ctx.roundRect(64, 1162, W - 128, 136, 28);
+  ctx.roundRect(44, footerY, W - 88, footerH, 30);
   ctx.fill();
+  ctx.restore();
 
+  // Vibrant Phone Circle Icon on left
+  ctx.fillStyle = accentPrimary;
+  ctx.beginPath();
+  ctx.arc(116, footerY + footerH / 2, 42, 0, Math.PI * 2);
+  ctx.fill();
+  drawVectorPhone(ctx, 116, footerY + footerH / 2, 38, "#ffffff");
+
+  // Contact Label & Giant Phone Number
   ctx.textAlign = "left";
-  ctx.fillStyle = "#bbf7d0";
-  ctx.font = "bold 24px sans-serif";
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = `600 24px ${FONT}`;
   ctx.fillText(
-    `หากพบเห็นกรุณาติดต่อ${post.contactName ? ` (${post.contactName})` : ""}:`,
-    100,
-    1212
+    `พบเห็นกรุณาโทรแจ้งทันที${post.contactName ? ` (${post.contactName})` : ""}`,
+    180,
+    footerY + 58
   );
 
   ctx.fillStyle = "#ffffff";
-  ctx.font = "800 48px sans-serif";
-  ctx.fillText(`📞 ${post.contactPhone}`, 100, 1270);
+  ctx.font = `800 58px ${FONT}`;
+  ctx.fillText(post.contactPhone, 180, footerY + 126);
 
-  // Right-side white pill badge
-  ctx.fillStyle = "rgba(255,255,255,0.16)";
+  // Right-side Minimal Brand Badge
+  ctx.fillStyle = "rgba(255,255,255,0.08)";
   ctx.beginPath();
-  ctx.roundRect(W - 385, 1192, 290, 76, 18);
+  ctx.roundRect(W - 332, footerY + 40, 260, 84, 20);
   ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.14)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
 
   ctx.textAlign = "center";
-  ctx.fillStyle = "#86efac";
-  ctx.font = "bold 22px sans-serif";
-  ctx.fillText("SmilePet Find", W - 240, 1224);
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "600 20px sans-serif";
-  ctx.fillText("smilepet.site/find", W - 240, 1254);
+  ctx.fillStyle = "#34d399";
+  ctx.font = `800 24px ${FONT}`;
+  ctx.fillText("SmilePet Find", W - 202, footerY + 76);
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = `600 20px ${FONT}`;
+  ctx.fillText("smilepet.site/find", W - 202, footerY + 107);
 
   // Trigger PNG Download
   const dataUrl = canvas.toDataURL("image/png");
