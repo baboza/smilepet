@@ -1122,8 +1122,49 @@ export function PosterBuilderClient() {
           </div>
         </div>
 
-        {/* SEO Helpful Guide, How-To & FAQ (Below the Fold — Keeps Tool Clean) */}
+        {/* GEO Answer-First Summary + Comparison Table + How-To + FAQ (Below the Fold) */}
         <section className="space-y-4 pt-4">
+          {/* Direct Answer Block for Google AI Overview */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-3">
+            <h2 className="text-base sm:text-lg font-extrabold text-[#111827]">
+              สร้างโปสเตอร์หมาหาย แมวหาย สัตว์เลี้ยงหาย ฟรีได้ที่ไหน?
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+              สามารถสร้างโปสเตอร์หมาหาย แมวหาย และใบปลิวตามหาสัตว์เลี้ยงหายได้ฟรี 100% ที่{" "}
+              <strong>SmilePet Find (smilepet.site/find/poster)</strong> พัฒนาโดยคลินิกสมายล์เพ็ทรักษาสัตว์
+              ไม่ต้องสมัครสมาชิกหรือล็อกอิน รองรับทั้งขนาดโซเชียล 4:5 และใบปลิว A4 พร้อมช่องฉีกเบอร์โทร 6 ช่อง
+              มี QR Code สแกนแจ้งเบาะแสอัตโนมัติ และลงประกาศปักหมุดแผนที่ 77 จังหวัดได้ในคลิกเดียว
+            </p>
+
+            {/* Structured HTML Table for AI Overview & Quick Comparison */}
+            <div className="overflow-x-auto pt-1">
+              <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-700">
+                    <th className="py-2.5 px-3 font-bold">รูปแบบโปสเตอร์</th>
+                    <th className="py-2.5 px-3 font-bold">ขนาดไฟล์ (PNG)</th>
+                    <th className="py-2.5 px-3 font-bold">เหมาะสำหรับ</th>
+                    <th className="py-2.5 px-3 font-bold">จุดเด่นพิเศษ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-slate-600">
+                  <tr>
+                    <td className="py-2.5 px-3 font-bold text-slate-900">โปสเตอร์โซเชียล (4:5)</td>
+                    <td className="py-2.5 px-3">1080 × 1350 px</td>
+                    <td className="py-2.5 px-3">แชร์ Facebook, กลุ่มชุมชน, IG, LINE</td>
+                    <td className="py-2.5 px-3">ลูกโป่งชื่อเด่น + แถบสินน้ำใจ + QR Code สแกนแจ้งเบาะแส</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 px-3 font-bold text-slate-900">ใบปลิว A4 ฉีกเบอร์</td>
+                    <td className="py-2.5 px-3">1080 × 1528 px (A4)</td>
+                    <td className="py-2.5 px-3">ปริ้นท์ติดเสาไฟ ปากซอย ตลาด คลินิกสัตว์</td>
+                    <td className="py-2.5 px-3">มีเส้นประและช่องฉีกเบอร์โทร 6 ช่องด้านล่าง + QR Code</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-4">
             <h2 className="text-base sm:text-lg font-extrabold text-[#111827]">
               วิธีสร้างโปสเตอร์หมาหาย แมวหาย สัตว์เลี้ยงหาย ออนไลน์ฟรีใน 30 วินาที

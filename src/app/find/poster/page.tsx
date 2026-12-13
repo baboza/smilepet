@@ -58,6 +58,19 @@ const POSTER_JSON_LD = {
       url: "https://smilepet.site/find/poster",
       applicationCategory: "UtilitiesApplication",
       operatingSystem: "All",
+      isAccessibleForFree: true,
+      featureList: [
+        "สร้างโปสเตอร์หมาหาย แมวหาย ฟรี 100% ไม่ต้องสมัครสมาชิกหรือล็อกอิน",
+        "รองรับทั้งขนาดโซเชียล 4:5 (1080x1350px) และใบปลิว A4 ติดเสาไฟพร้อมช่องฉีกเบอร์โทร 6 ช่อง",
+        "เลือกธีมสีสะดุดตาได้ 3 แบบ (แดงด่วน เหลือง-ดำ และมิ้นต์คลีน)",
+        "สร้าง QR Code อัตโนมัติสำหรับสแกนดูพิกัดและแจ้งเบาะแส",
+        "อัปโหลดได้สูงสุด 3 รูป และลงประกาศปักหมุดแผนที่ 77 จังหวัดในคลิกเดียว",
+      ],
+      publisher: {
+        "@type": "VeterinaryCare",
+        name: "คลินิกสมายล์เพ็ทรักษาสัตว์ มหาสารคาม",
+        url: "https://smilepet.site",
+      },
       offers: {
         "@type": "Offer",
         price: "0",
