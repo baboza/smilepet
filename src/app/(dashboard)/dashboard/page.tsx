@@ -428,62 +428,8 @@ export default function DashboardPage() {
     refetchIntervalInBackground: false,
   });
 
-  // Real-time Firestore listeners: auto-refresh dashboard when any clinic data changes
-  useEffect(() => {
-    let opsTimer: ReturnType<typeof setTimeout> | null = null;
-    let dirTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const scheduleOpsRefresh = () => {
-      if (opsTimer) clearTimeout(opsTimer);
-      opsTimer = setTimeout(() => {
-        queryClient.invalidateQueries({ queryKey: ["dashboard-operational"] });
-      }, 250);
-    };
-
-    const scheduleDirRefresh = () => {
-      if (dirTimer) clearTimeout(dirTimer);
-      dirTimer = setTimeout(() => {
-        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.coreDirectory });
-      }, 250);
-    };
-
-    const listenCollection = (colName: string, onChange: () => void) => {
-      let isInitial = true;
-      return onSnapshot(
-        collection(db, colName),
-        () => {
-          if (isInitial) {
-            isInitial = false;
-            return;
-          }
-          onChange();
-        },
-        (err) => {
-          console.warn(`Realtime listener (${colName}) error:`, err);
-        }
-      );
-    };
-
-    const unsubscribers = [
-      listenCollection("opd_records", scheduleOpsRefresh),
-      listenCollection("gs_records", scheduleOpsRefresh),
-      listenCollection("linked_receipts", scheduleOpsRefresh),
-      listenCollection("appointments", scheduleOpsRefresh),
-      listenCollection("hotel_bookings", scheduleOpsRefresh),
-      listenCollection("grooming_queues", scheduleOpsRefresh),
-      listenCollection("admit_records", scheduleOpsRefresh),
-      listenCollection("vaccinations", scheduleOpsRefresh),
-      listenCollection("parasite_preventions", scheduleOpsRefresh),
-      listenCollection("owners", scheduleDirRefresh),
-      listenCollection("pets", scheduleDirRefresh),
-    ];
-
-    return () => {
-      if (opsTimer) clearTimeout(opsTimer);
-      if (dirTimer) clearTimeout(dirTimer);
-      unsubscribers.forEach((unsub) => unsub());
-    };
-  }, [queryClient]);
+  // Realtime full-collection onSnapshot listeners removed to prevent 10,000+ Firestore reads per dashboard load.
+  // Dashboard data refreshes cleanly via React Query cache and manual refresh.
 
   // Compute pet demographics from shared cached directory (zero extra Firestore reads)
   const petStats = useMemo(() => {

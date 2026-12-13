@@ -8,7 +8,7 @@ import { db } from "@/lib/firebase/config";
 import { THAI_PROVINCES } from "@/lib/thaiProvinces";
 import { formatThaiDate, type LostFoundPost } from "@/lib/lostFoundUtils";
 
-export const revalidate = 300;
+export const revalidate = 3600;
 
 export async function generateMetadata({
   params,

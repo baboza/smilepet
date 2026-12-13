@@ -100,11 +100,36 @@ const fetchCustomerPetsData = async (phoneNumber: string) => {
   const localPhone = normalizeThaiPhoneLocal(phoneNumber);
   if (!localPhone) return { owner: null, pets: [] };
 
-  const ownersSnap = await getDocs(collection(db, "owners"));
-  const matchedOwnerDoc = ownersSnap.docs.find((d) => {
-    const data = d.data() as any;
-    return normalizeThaiPhoneLocal(data.phone || "") === localPhone;
-  });
+  // Query by indexed phone variants first (1-2 reads instead of scanning entire owners collection)
+  const candidates = Array.from(
+    new Set(
+      [
+        localPhone,
+        phoneNumber.trim(),
+        localPhone.length === 10
+          ? `${localPhone.slice(0, 3)}-${localPhone.slice(3, 6)}-${localPhone.slice(6)}`
+          : null,
+        localPhone.startsWith("0") ? `+66${localPhone.slice(1)}` : null,
+      ].filter(Boolean) as string[]
+    )
+  ).slice(0, 10);
+
+  let matchedOwnerDoc: any = null;
+  if (candidates.length > 0) {
+    const targetedSnap = await getDocs(
+      query(collection(db, "owners"), where("phone", "in", candidates))
+    );
+    matchedOwnerDoc = targetedSnap.docs[0] || null;
+  }
+
+  if (!matchedOwnerDoc) {
+    const ownersSnap = await getDocs(collection(db, "owners"));
+    matchedOwnerDoc =
+      ownersSnap.docs.find((d) => {
+        const data = d.data() as any;
+        return normalizeThaiPhoneLocal(data.phone || "") === localPhone;
+      }) || null;
+  }
 
   if (!matchedOwnerDoc) {
     return { owner: null, pets: [] };

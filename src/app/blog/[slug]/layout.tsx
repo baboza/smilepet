@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { collection, getDocs } from "firebase/firestore";
+import { collection, getDocs, limit, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase/config";
 import { DEFAULT_CMS_POSTS } from "@/lib/cms";
 
@@ -12,10 +12,14 @@ export async function generateMetadata({
   const decodedSlug = decodeURIComponent(slug);
 
   try {
-    const snap = await getDocs(collection(db, "cms_posts"));
-    const remotePosts = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
+    const snap = await getDocs(
+      query(collection(db, "cms_posts"), where("slug", "==", decodedSlug), limit(1))
+    );
+    const remotePost = snap.docs[0]
+      ? { id: snap.docs[0].id, ...(snap.docs[0].data() as any) }
+      : null;
     const post =
-      remotePosts.find((p) => p.slug === decodedSlug || p.slug === slug || p.id === decodedSlug) ||
+      remotePost ||
       DEFAULT_CMS_POSTS.find((p) => p.slug === decodedSlug || p.slug === slug || p.id === decodedSlug);
 
     if (!post) {
