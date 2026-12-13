@@ -1,7 +1,10 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+import { addDoc, collection } from "firebase/firestore";
+import { onAuthStateChanged, type User as FirebaseUser } from "firebase/auth";
 import {
   ArrowLeft,
   Download,
@@ -20,13 +23,71 @@ import {
   Share2,
   ArrowRight,
   Image as ImageIcon,
+  Navigation,
+  ExternalLink,
+  Copy,
+  X,
+  Map as MapIcon,
 } from "lucide-react";
+import { db, auth } from "@/lib/firebase/config";
+import { uploadImage } from "@/lib/firebase/storage";
 import { THAI_PROVINCES } from "@/lib/thaiProvinces";
+import { recordPosterDownload } from "@/lib/siteAnalytics";
 import {
+  compressImageFile,
   generateLostFoundPoster,
   formatThaiDate,
   type LostFoundPost,
 } from "@/lib/lostFoundUtils";
+
+const LostFoundMap = dynamic(() => import("@/components/lost-found/LostFoundMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-56 rounded-xl bg-slate-100 animate-pulse flex items-center justify-center text-xs text-slate-400">
+      กำลังโหลดแผนที่...
+    </div>
+  ),
+});
+
+async function geocodeThaiLocation(
+  locationText: string,
+  provinceName: string
+): Promise<{ lat: number; lng: number } | null> {
+  const queries = [
+    locationText.trim() ? `${locationText.trim()} ${provinceName} ประเทศไทย` : null,
+    `${provinceName} ประเทศไทย`,
+  ].filter(Boolean) as string[];
+
+  for (const q of queries) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=th&q=${encodeURIComponent(q)}`,
+        {
+          signal: controller.signal,
+          headers: { "Accept-Language": "th" },
+        }
+      );
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        const parsedLat = Number(data[0].lat);
+        const parsedLng = Number(data[0].lon);
+        if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng)) {
+          return {
+            lat: Number(parsedLat.toFixed(6)),
+            lng: Number(parsedLng.toFixed(6)),
+          };
+        }
+      }
+    } catch {
+      // Try next fallback query
+    }
+  }
+  return null;
+}
 
 export function PosterBuilderClient() {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -44,13 +105,29 @@ export function PosterBuilderClient() {
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [details, setDetails] = useState("");
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoDataUrl, setPhotoDataUrl] = useState("");
+  const [publishToMap, setPublishToMap] = useState(true);
+  const [lat, setLat] = useState<number | null>(null);
+  const [lng, setLng] = useState<number | null>(null);
+  const [showMapPicker, setShowMapPicker] = useState(false);
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [currentUser, setCurrentUser] = useState<FirebaseUser | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [downloadSuccess, setDownloadSuccess] = useState(false);
+  const [isPublishingLater, setIsPublishingLater] = useState(false);
+  const [publishedPostId, setPublishedPostId] = useState<string | null>(null);
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => setCurrentUser(u));
+    return () => unsub();
+  }, []);
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setPhotoFile(file);
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
@@ -58,6 +135,80 @@ export function PosterBuilderClient() {
       }
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleUseGps = () => {
+    if (!navigator.geolocation) {
+      alert("อุปกรณ์นี้ไม่รองรับการดึงพิกัด GPS");
+      return;
+    }
+    setLocatingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLat(Number(pos.coords.latitude.toFixed(6)));
+        setLng(Number(pos.coords.longitude.toFixed(6)));
+        setLocatingGps(false);
+      },
+      () => {
+        alert("ไม่สามารถดึงพิกัด GPS ได้ กรุณาอนุญาตการเข้าถึงตำแหน่ง");
+        setLocatingGps(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const publishPostToMap = async (): Promise<string | null> => {
+    try {
+      let finalLat = lat;
+      let finalLng = lng;
+      if (finalLat === null || finalLng === null) {
+        const geo = await geocodeThaiLocation(location, province);
+        if (geo) {
+          finalLat = geo.lat;
+          finalLng = geo.lng;
+        }
+      }
+
+      let finalImageUrl = "";
+      if (photoFile) {
+        const compressed = await compressImageFile(photoFile, 960, 0.78);
+        finalImageUrl = await uploadImage(
+          compressed,
+          `lost_found/${Date.now()}_${compressed.name}`
+        );
+      }
+      const nowIso = new Date().toISOString();
+      const docRef = await addDoc(collection(db, "lost_found_posts"), {
+        type,
+        status: "active",
+        petName: petName.trim(),
+        species,
+        breed: breed.trim(),
+        color: color.trim(),
+        gender: "ไม่ทราบ",
+        province,
+        area: "",
+        location: location.trim(),
+        lat: finalLat,
+        lng: finalLng,
+        eventDate,
+        details: details.trim(),
+        reward: type === "lost" ? reward.trim() : "",
+        contactName: contactName.trim() || "ผู้แจ้ง",
+        contactPhone: contactPhone.trim(),
+        imageUrl: finalImageUrl,
+        authorUid: currentUser?.uid || "",
+        source: "poster_builder",
+        sightingsCount: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+      await fetch("/api/lost-found?fresh=1").catch(() => null);
+      return docRef.id;
+    } catch (err) {
+      console.error("Publish from poster error:", err);
+      return null;
+    }
   };
 
   const handleDownload = async (e: React.FormEvent) => {
@@ -68,7 +219,8 @@ export function PosterBuilderClient() {
     }
 
     setIsGenerating(true);
-    setDownloadSuccess(false);
+    setPublishedPostId(null);
+    setCopiedLink(false);
     try {
       const mockPost: LostFoundPost = {
         id: `poster-${Date.now()}`,
@@ -90,13 +242,46 @@ export function PosterBuilderClient() {
         imageUrl: photoDataUrl,
         createdAt: new Date().toISOString(),
       };
+
+      // Download poster & track analytics
       await generateLostFoundPoster(mockPost);
-      setDownloadSuccess(true);
+      recordPosterDownload().catch(() => null);
+
+      // Optional 1-click publish directly to the 77-province map
+      if (publishToMap) {
+        const newId = await publishPostToMap();
+        if (newId) setPublishedPostId(newId);
+      }
+
+      setShowSuccessModal(true);
     } catch (err) {
       console.error("Generate poster error:", err);
       alert("ไม่สามารถสร้างรูปโปสเตอร์ได้ กรุณาลองใหม่อีกครั้ง");
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  const handlePublishFromModal = async () => {
+    setIsPublishingLater(true);
+    const newId = await publishPostToMap();
+    if (newId) {
+      setPublishedPostId(newId);
+    } else {
+      alert("ไม่สามารถลงประกาศได้ กรุณาลองใหม่อีกครั้ง");
+    }
+    setIsPublishingLater(false);
+  };
+
+  const handleCopyPostLink = async () => {
+    if (!publishedPostId) return;
+    const url = `${window.location.origin}/find/${publishedPostId}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      prompt("คัดลอกลิงก์ประกาศ:", url);
     }
   };
 
@@ -406,6 +591,87 @@ export function PosterBuilderClient() {
               />
             </div>
 
+            {/* 1-Click Publish to Map Option */}
+            <div className="rounded-2xl border border-mint-200 bg-mint-50/60 p-4 space-y-2.5">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={publishToMap}
+                  onChange={(e) => setPublishToMap(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded accent-mint-600 cursor-pointer shrink-0"
+                />
+                <div className="text-xs">
+                  <p className="font-bold text-slate-900">
+                    ลงประกาศบนแผนที่ SmilePet Find 77 จังหวัดฟรีด้วย (แนะนำ)
+                  </p>
+                  <p className="text-slate-600 mt-0.5">
+                    ช่วยให้คนในพื้นที่ จ.{province} ค้นเจอประกาศและส่งเบาะแสกลับมาหาคุณได้ทันที (เอาติ๊กออกได้หากต้องการแค่รูปโปสเตอร์)
+                  </p>
+                </div>
+              </label>
+
+              {publishToMap && (
+                <div className="pl-6 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleUseGps}
+                      disabled={locatingGps}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-mint-50 border border-mint-200 text-[11px] font-bold text-mint-800 transition-colors"
+                    >
+                      <Navigation size={12} />
+                      {locatingGps
+                        ? "กำลังดึงพิกัด..."
+                        : lat && lng
+                          ? `ปักหมุดแล้ว (${lat.toFixed(4)}, ${lng.toFixed(4)})`
+                          : "ใช้พิกัด GPS ปัจจุบัน"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowMapPicker((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-bold transition-colors ${
+                        showMapPicker
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
+                      }`}
+                    >
+                      <MapIcon size={12} />
+                      {showMapPicker ? "ซ่อนแผนที่" : "จิ้มปักหมุดบนแผนที่"}
+                    </button>
+                    {lat && lng && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLat(null);
+                          setLng(null);
+                        }}
+                        className="text-[11px] text-slate-500 hover:text-rose-600 font-semibold"
+                      >
+                        ล้างพิกัด
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    * หากไม่ได้ปักหมุดเอง ระบบจะแปลงพิกัดจาก &ldquo;สถานที่ + จ.{province}&rdquo; ลงแผนที่ให้อัตโนมัติ
+                  </p>
+                  {showMapPicker && (
+                    <div className="rounded-xl overflow-hidden border border-slate-200 bg-white">
+                      <LostFoundMap
+                        mode="picker"
+                        lat={lat}
+                        lng={lng}
+                        onPick={(pickedLat, pickedLng) => {
+                          setLat(Number(pickedLat.toFixed(6)));
+                          setLng(Number(pickedLng.toFixed(6)));
+                        }}
+                        heightClass="h-56"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             <button
               type="submit"
               disabled={isGenerating}
@@ -417,25 +683,13 @@ export function PosterBuilderClient() {
             >
               <Download size={18} />
               {isGenerating
-                ? "กำลังสร้างรูปโปสเตอร์..."
-                : "ดาวน์โหลดรูป Poster (1080×1350px) ฟรี"}
+                ? publishToMap
+                  ? "กำลังสร้างโปสเตอร์และลงแผนที่..."
+                  : "กำลังสร้างรูปโปสเตอร์..."
+                : publishToMap
+                  ? "สร้างโปสเตอร์ + ลงประกาศแผนที่ฟรี"
+                  : "ดาวน์โหลดรูป Poster (1080×1350px) ฟรี"}
             </button>
-
-            {downloadSuccess && (
-              <div className="rounded-xl bg-mint-50 border border-mint-200 p-3.5 flex items-start gap-2.5 text-xs text-mint-800">
-                <CheckCircle2 size={16} className="text-mint-600 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-bold">ดาวน์โหลดรูปโปสเตอร์เรียบร้อยแล้ว!</p>
-                  <p className="mt-0.5 text-mint-700">
-                    แนะนำให้นำไปแชร์ในกลุ่ม Facebook ชุมชน และกดลงประกาศปักหมุดบน{" "}
-                    <Link href="/find/post" className="underline font-bold">
-                      SmilePet Find
-                    </Link>{" "}
-                    เพื่อให้คนใกล้พื้นที่ช่วยแจ้งเบาะแสได้ด้วยครับ
-                  </p>
-                </div>
-              </div>
-            )}
           </form>
 
           {/* Live Preview Column */}
@@ -602,6 +856,94 @@ export function PosterBuilderClient() {
           </div>
         </section>
       </main>
+
+      {/* Post-Download Success & Map Modal */}
+      {showSuccessModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-xl relative">
+            <button
+              type="button"
+              onClick={() => setShowSuccessModal(false)}
+              className="absolute top-4 right-4 p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              aria-label="ปิดหน้าต่าง"
+            >
+              <X size={18} />
+            </button>
+
+            <div className="w-12 h-12 rounded-2xl bg-mint-100 text-mint-700 flex items-center justify-center">
+              <CheckCircle2 size={26} />
+            </div>
+
+            {publishedPostId ? (
+              <div className="space-y-3">
+                <div>
+                  <h3 className="text-lg font-extrabold text-slate-900">
+                    ดาวน์โหลดโปสเตอร์ + ลงแผนที่แล้ว!
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                    ประกาศของคุณขึ้นแสดงบนแผนที่ SmilePet Find (จ.{province}) เรียบร้อยแล้ว
+                    สามารถแชร์ลิงก์หน้าประกาศคู่กับรูปโปสเตอร์ให้คนช่วยแจ้งเบาะแสได้เลยครับ
+                  </p>
+                </div>
+
+                <div className="flex flex-col gap-2 pt-1">
+                  <Link
+                    href={`/find/${publishedPostId}`}
+                    className="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <ExternalLink size={15} /> เปิดดูหน้าประกาศของคุณ
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={handleCopyPostLink}
+                    className="w-full py-2.5 rounded-xl bg-mint-50 hover:bg-mint-100 border border-mint-200 text-mint-800 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Copy size={14} />
+                    {copiedLink ? "คัดลอกลิงก์แล้ว!" : "คัดลอกลิงก์ประกาศแชร์ Facebook / LINE"}
+                  </button>
+                  <Link
+                    href={`/find/post?edit=${publishedPostId}`}
+                    className="w-full py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <MapPin size={14} /> ปักหมุดแผนที่ให้ละเอียดขึ้น / แก้ไขข้อมูล
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <h3 className="text-lg font-extrabold text-slate-900">
+                    ดาวน์โหลดรูปโปสเตอร์เรียบร้อยแล้ว!
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                    อยากนำข้อมูลนี้ลงประกาศบนแผนที่ <strong>SmilePet Find 77 จังหวัด</strong> ฟรีด้วยไหมครับ?
+                    ไม่ต้องกรอกข้อมูลซ้ำ แค่กดปุ่มเดียวคนในพื้นที่ จ.{province} ก็จะช่วยตามหาและแจ้งเบาะแสได้ทันที
+                  </p>
+                </div>
+
+                <div className="flex flex-col gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handlePublishFromModal}
+                    disabled={isPublishingLater}
+                    className="w-full py-3 rounded-xl bg-mint-600 hover:bg-mint-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  >
+                    <MapPin size={15} />
+                    {isPublishingLater ? "กำลังลงประกาศบนแผนที่..." : "ลงประกาศบนแผนที่ฟรีเลย (1 คลิก)"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSuccessModal(false)}
+                    className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
+                  >
+                    ไว้ทีหลัง (ใช้เฉพาะรูปโปสเตอร์)
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

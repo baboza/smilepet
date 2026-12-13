@@ -40,6 +40,7 @@ export function WebTrafficWidget({ compact = false }: { compact?: boolean }) {
       todayClinic: todayRow?.clinicHomeViews || 0,
       todayBlog: todayRow?.blogViews || 0,
       todayLostFound: todayRow?.lostFoundViews || 0,
+      todayPosters: todayRow?.posterDownloads || 0,
       last7Views: sum(last7, "totalViews"),
       last7Clinic: sum(last7, "clinicHomeViews"),
       last7LostFound: sum(last7, "lostFoundViews"),
@@ -48,6 +49,7 @@ export function WebTrafficWidget({ compact = false }: { compact?: boolean }) {
       last30Clinic: sum(rows, "clinicHomeViews"),
       last30Blog: sum(rows, "blogViews"),
       last30LostFound: sum(rows, "lostFoundViews"),
+      last30Posters: sum(rows, "posterDownloads"),
     };
   }, [rows, todayStr]);
 
@@ -117,7 +119,8 @@ export function WebTrafficWidget({ compact = false }: { compact?: boolean }) {
             {summary.last30LostFound.toLocaleString()}
           </p>
           <p className="text-[11px] text-rose-700 mt-0.5">
-            วันนี้: {summary.todayLostFound.toLocaleString()} • 7 วัน: {summary.last7LostFound.toLocaleString()}
+            วันนี้: {summary.todayLostFound.toLocaleString()} • โปสเตอร์:{" "}
+            <strong>{summary.last30Posters.toLocaleString()}</strong> (วันนี้ {summary.todayPosters})
           </p>
         </div>
 

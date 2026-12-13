@@ -18,6 +18,7 @@ export interface DailySiteAnalytics {
   blogViews: number;
   lostFoundViews: number;
   portalViews: number;
+  posterDownloads: number;
   updatedAt?: string;
 }
 
@@ -90,6 +91,24 @@ export async function recordPublicPageView(pathname: string): Promise<void> {
   }
 }
 
+export async function recordPosterDownload(): Promise<void> {
+  if (typeof window === "undefined") return;
+  const today = getThaiDateString();
+  try {
+    await setDoc(
+      doc(db, "site_analytics", today),
+      {
+        date: today,
+        posterDownloads: increment(1),
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    console.warn("Poster analytics write skipped:", err);
+  }
+}
+
 export async function fetchSiteAnalytics(days = 30): Promise<DailySiteAnalytics[]> {
   const snap = await getDocs(
     query(collection(db, "site_analytics"), orderBy("date", "desc"), limit(days))
@@ -104,6 +123,7 @@ export async function fetchSiteAnalytics(days = 30): Promise<DailySiteAnalytics[
       blogViews: data.blogViews || 0,
       lostFoundViews: data.lostFoundViews || 0,
       portalViews: data.portalViews || 0,
+      posterDownloads: data.posterDownloads || 0,
       updatedAt: data.updatedAt,
     };
   });
