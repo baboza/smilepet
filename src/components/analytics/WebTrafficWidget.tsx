@@ -11,7 +11,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
-import { Eye, Users, Globe, PawPrint, BookOpen } from "lucide-react";
+import { Eye, Users, Globe, PawPrint, BookOpen, Image as ImageIcon } from "lucide-react";
 import {
   fetchSiteAnalytics,
   getThaiDateString,
@@ -44,6 +44,7 @@ export function WebTrafficWidget({ compact = false }: { compact?: boolean }) {
       last7Views: sum(last7, "totalViews"),
       last7Clinic: sum(last7, "clinicHomeViews"),
       last7LostFound: sum(last7, "lostFoundViews"),
+      last7Posters: sum(last7, "posterDownloads"),
       last30Views: sum(rows, "totalViews"),
       last30Unique: sum(rows, "uniqueVisitors"),
       last30Clinic: sum(rows, "clinicHomeViews"),
@@ -61,6 +62,7 @@ export function WebTrafficWidget({ compact = false }: { compact?: boolean }) {
         label: r.date.slice(5),
         "หน้าแรกคลินิก": r.clinicHomeViews,
         "แจ้งหาย (/find)": r.lostFoundViews,
+        "สร้างโปสเตอร์": r.posterDownloads,
         "บทความ Blog": r.blogViews,
       }));
   }, [rows]);
@@ -83,7 +85,7 @@ export function WebTrafficWidget({ compact = false }: { compact?: boolean }) {
       </div>
 
       {/* Summary Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5">
           <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
             <span>ยอดเข้าดูรวม (30 วัน)</span>
@@ -119,8 +121,20 @@ export function WebTrafficWidget({ compact = false }: { compact?: boolean }) {
             {summary.last30LostFound.toLocaleString()}
           </p>
           <p className="text-[11px] text-rose-700 mt-0.5">
-            วันนี้: {summary.todayLostFound.toLocaleString()} • โปสเตอร์:{" "}
-            <strong>{summary.last30Posters.toLocaleString()}</strong> (วันนี้ {summary.todayPosters})
+            วันนี้: {summary.todayLostFound.toLocaleString()} • 7 วัน: {summary.last7LostFound.toLocaleString()}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-amber-200/80 bg-amber-50/60 p-3.5">
+          <div className="flex items-center justify-between text-xs text-amber-900 font-semibold">
+            <span>สร้างโปสเตอร์</span>
+            <ImageIcon size={14} className="text-amber-600" />
+          </div>
+          <p className="text-lg sm:text-xl font-extrabold text-amber-950 mt-1">
+            {summary.last30Posters.toLocaleString()}
+          </p>
+          <p className="text-[11px] text-amber-800 mt-0.5">
+            วันนี้: {summary.todayPosters.toLocaleString()} • 7 วัน: {summary.last7Posters.toLocaleString()}
           </p>
         </div>
 
@@ -182,6 +196,14 @@ export function WebTrafficWidget({ compact = false }: { compact?: boolean }) {
                     />
                     <Area
                       type="monotone"
+                      dataKey="สร้างโปสเตอร์"
+                      stroke="#d97706"
+                      fill="#fde68a"
+                      fillOpacity={0.4}
+                      strokeWidth={2}
+                    />
+                    <Area
+                      type="monotone"
                       dataKey="บทความ Blog"
                       stroke="#2563eb"
                       fill="#bfdbfe"
@@ -199,6 +221,7 @@ export function WebTrafficWidget({ compact = false }: { compact?: boolean }) {
                       <th className="text-left px-3 py-2 font-semibold">วันที่</th>
                       <th className="text-right px-2 py-2 font-semibold">คลินิก</th>
                       <th className="text-right px-2 py-2 font-semibold">แจ้งหาย</th>
+                      <th className="text-right px-2 py-2 font-semibold">โปสเตอร์</th>
                       <th className="text-right px-3 py-2 font-semibold">รวม</th>
                     </tr>
                   </thead>
@@ -213,6 +236,9 @@ export function WebTrafficWidget({ compact = false }: { compact?: boolean }) {
                         </td>
                         <td className="px-2 py-2 text-right text-rose-600 font-semibold">
                           {r.lostFoundViews}
+                        </td>
+                        <td className="px-2 py-2 text-right text-amber-700 font-semibold">
+                          {r.posterDownloads}
                         </td>
                         <td className="px-3 py-2 text-right text-slate-900 font-bold">
                           {r.totalViews}
