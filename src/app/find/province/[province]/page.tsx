@@ -186,6 +186,12 @@ export default async function LostFoundProvincePage({
               <AlertCircle size={15} /> แจ้งสัตว์หาย / ดูแผนที่ จ.{province} <ArrowRight size={15} />
             </Link>
             <Link
+              href="/find/poster"
+              className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-mint-50 border border-mint-200 hover:bg-mint-100 text-mint-800 text-xs sm:text-sm font-extrabold"
+            >
+              สร้างโปสเตอร์หมาหาย-แมวหาย ฟรี (A4 / โซเชียล)
+            </Link>
+            <Link
               href="/find"
               className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-bold"
             >

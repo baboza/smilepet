@@ -19,6 +19,7 @@ export interface LostFoundPost {
   contactPhone: string;
   sourceUrl?: string;
   imageUrl: string;
+  imageUrls?: string[];
   petId?: string;
   authorUid?: string;
   helpedByUid?: string;
@@ -365,6 +366,40 @@ const wrapCanvasText = (
   return currentY;
 };
 
+const wrapCenteredCanvasText = (
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  centerX: number,
+  y: number,
+  maxWidth: number,
+  lineHeight: number,
+  maxLines = 2
+): number => {
+  const segments = segmentThaiText(text);
+  let line = "";
+  let lineCount = 0;
+  let currentY = y;
+
+  for (let i = 0; i < segments.length; i++) {
+    const token = segments[i];
+    const testLine = line + token;
+    if (ctx.measureText(testLine).width > maxWidth && line.trim()) {
+      ctx.fillText(line.trim(), centerX, currentY);
+      line = token.trimStart();
+      currentY += lineHeight;
+      lineCount++;
+      if (lineCount >= maxLines) return currentY;
+    } else {
+      line = testLine;
+    }
+  }
+  if (line.trim() && lineCount < maxLines) {
+    ctx.fillText(line.trim(), centerX, currentY);
+    currentY += lineHeight;
+  }
+  return currentY;
+};
+
 const drawVectorMapPin = (
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -450,10 +485,22 @@ const drawVectorPhone = (
   ctx.restore();
 };
 
+export type PosterFormat = "social" | "a4_tearoff";
+export type PosterTheme = "urgent" | "yellow" | "mint";
+export interface PosterOptions {
+  format?: PosterFormat;
+  theme?: PosterTheme;
+}
+
 /**
- * Generate a 1080x1350 high-impact social-shareable Lost/Found pet poster using HTML5 Canvas.
+ * Render a Lost/Found pet poster to an HTML5 Canvas.
+ * - social: 1080x1350 (4:5 Facebook/IG/LINE)
+ * - a4_tearoff: 1080x1528 (exact A4 1:1.414 ratio with 6 tear-off phone strips)
  */
-export async function generateLostFoundPoster(post: LostFoundPost): Promise<void> {
+async function renderLostFoundPosterCanvas(
+  post: LostFoundPost,
+  options?: PosterOptions
+): Promise<HTMLCanvasElement | null> {
   if (typeof document !== "undefined" && document.fonts?.ready) {
     try {
       await document.fonts.ready;
@@ -462,112 +509,123 @@ export async function generateLostFoundPoster(post: LostFoundPost): Promise<void
     }
   }
 
+  const format: PosterFormat = options?.format || "social";
+  const isReunited = post.status === "reunited";
+  const isLost = post.type === "lost";
+  const theme: PosterTheme =
+    options?.theme || (isReunited ? "mint" : isLost ? "urgent" : "mint");
+
   const W = 1080;
-  const H = 1350;
+  const H = format === "a4_tearoff" ? 1528 : 1350;
   const FONT = '"Anuphan", "Prompt", "Sukhumvit Set", "Thonburi", sans-serif';
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  if (!ctx) return null;
 
-  const isReunited = post.status === "reunited";
-  const isLost = post.type === "lost";
+  const isYellowTheme = theme === "yellow" && !isReunited;
+  const isMintTheme = theme === "mint" || isReunited;
 
-  const accentPrimary = isReunited ? "#16a34a" : isLost ? "#e11d48" : "#059669";
-  const accentDark = isReunited ? "#0f766e" : isLost ? "#9f1239" : "#065f46";
-  const accentSoft = isReunited ? "#dcfce7" : isLost ? "#ffe4e6" : "#d1fae5";
-  const accentText = isReunited ? "#15803d" : isLost ? "#be123c" : "#047857";
+  // Clean Iconic Graphic Poster Palettes (Flat Editorial — Zero Clutter)
+  const palette = isYellowTheme
+    ? {
+        canvasBg: "#fef08a",
+        headlineColor: "#09090b",
+        bubbleBg: "#09090b",
+        bubbleText: "#fef08a",
+        ribbonBg: "#ef2323",
+        ribbonText: "#ffffff",
+        bodyText: "#09090b",
+        subText: "#27272a",
+        barBg: "#09090b",
+        barText: "#fef08a",
+        barAccent: "#ffffff",
+      }
+    : isMintTheme
+      ? {
+          canvasBg: "#eef2f1",
+          headlineColor: "#065f46",
+          bubbleBg: "#fef08a",
+          bubbleText: "#064e3b",
+          ribbonBg: "#059669",
+          ribbonText: "#ffffff",
+          bodyText: "#0f172a",
+          subText: "#334155",
+          barBg: "#059669",
+          barText: "#ffffff",
+          barAccent: "#d1fae5",
+        }
+      : {
+          // Classic Iconic Reference Style: Clean Gray Canvas + Yellow Speech Bubble + Vivid Red Ribbon & Bottom Bar
+          canvasBg: "#e5e7eb",
+          headlineColor: "#4b5563",
+          bubbleBg: "#fff176",
+          bubbleText: "#09090b",
+          ribbonBg: "#ef2323",
+          ribbonText: "#ffffff",
+          bodyText: "#09090b",
+          subText: "#1f2937",
+          barBg: "#ef2323",
+          barText: "#ffffff",
+          barAccent: "#fee2e2",
+        };
 
-  // Clean crisp off-white canvas
-  ctx.fillStyle = "#f8fafc";
+  // 1. Clean Flat Solid Canvas
+  ctx.fillStyle = palette.canvasBg;
   ctx.fillRect(0, 0, W, H);
 
-  // 1. High-Impact Top Masthead Banner
-  const headerH = 196;
-  const headerGrad = ctx.createLinearGradient(0, 0, W, headerH);
-  headerGrad.addColorStop(0, accentPrimary);
-  headerGrad.addColorStop(1, accentDark);
-  ctx.fillStyle = headerGrad;
-  ctx.fillRect(0, 0, W, headerH);
-
-  // Subtle diagonal light sheen on header
-  ctx.save();
-  ctx.fillStyle = "rgba(255,255,255,0.06)";
-  ctx.beginPath();
-  ctx.moveTo(W * 0.62, 0);
-  ctx.lineTo(W, 0);
-  ctx.lineTo(W, headerH);
-  ctx.lineTo(W * 0.45, headerH);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  // Eyebrow urgency pill
-  const eyebrowText = isReunited
-    ? "ข่าวดี • พาน้องกลับบ้านสำเร็จแล้ว"
+  // 2. GIANT Edge-to-Edge Headline (Top 0..215px)
+  const headlineText = isReunited
+    ? "น้องกลับบ้านแล้ว!"
     : isLost
-      ? "URGENT • ช่วยแชร์ตามหาน้องกลับบ้าน"
-      : "FOUND PET • ช่วยแชร์ตามหาเจ้าของ";
-  ctx.font = `700 22px ${FONT}`;
-  const eyebrowW = ctx.measureText(eyebrowText).width + 44;
-  ctx.fillStyle = isLost ? "#fef08a" : "rgba(255,255,255,0.2)";
-  ctx.beginPath();
-  ctx.roundRect((W - eyebrowW) / 2, 24, eyebrowW, 40, 20);
-  ctx.fill();
-  ctx.fillStyle = isLost ? "#881337" : "#ffffff";
+      ? post.species === "แมว"
+        ? "แมวหาย"
+        : post.species === "สุนัข"
+          ? "หมาหาย"
+          : post.species === "นก"
+            ? "นกหาย"
+            : "สัตว์เลี้ยงหาย"
+      : post.species === "แมว"
+        ? "พบแมวหลง"
+        : post.species === "สุนัข"
+          ? "พบหมาหลง"
+          : "พบสัตว์หลง";
+
   ctx.textAlign = "center";
-  ctx.fillText(eyebrowText, W / 2, 52);
+  ctx.fillStyle = palette.headlineColor;
+  let headlineSize = 148;
+  ctx.font = `800 ${headlineSize}px ${FONT}`;
+  while (ctx.measureText(headlineText).width > W - 120 && headlineSize > 84) {
+    headlineSize -= 6;
+    ctx.font = `800 ${headlineSize}px ${FONT}`;
+  }
+  ctx.fillText(headlineText, W / 2, 168);
 
-  // Giant Masthead Title
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `800 66px ${FONT}`;
-  ctx.fillText(
-    isReunited
-      ? "เจอตัวแล้ว กลับบ้านแล้ว!"
-      : isLost
-        ? "ประกาศตามหาสัตว์หาย"
-        : "ประกาศพบสัตว์พลัดหลง",
-    W / 2,
-    136
-  );
-
-  // 2. Hero Photo Frame (Overlapping header for modern editorial depth)
-  const photoX = 44;
-  const photoY = 166;
-  const photoW = W - 88;
+  // 3. Clean Sharp-Edged Rectangular Photo (No card box, no heavy vignette!)
+  const photoX = 72;
+  const photoY = 224;
+  const photoW = W - 144;
   const photoH = 610;
 
-  ctx.save();
-  ctx.shadowColor = "rgba(15, 23, 42, 0.2)";
-  ctx.shadowBlur = 32;
-  ctx.shadowOffsetY = 12;
-  ctx.fillStyle = "#ffffff";
-  ctx.beginPath();
-  ctx.roundRect(photoX - 10, photoY - 10, photoW + 20, photoH + 20, 34);
-  ctx.fill();
-  ctx.restore();
-
-  ctx.fillStyle = "#e2e8f0";
-  ctx.beginPath();
-  ctx.roundRect(photoX, photoY, photoW, photoH, 26);
-  ctx.fill();
+  ctx.fillStyle = "#d1d5db";
+  ctx.fillRect(photoX, photoY, photoW, photoH);
 
   if (post.imageUrl) {
     const img = await loadImageForCanvas(post.imageUrl);
     if (img) {
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(photoX, photoY, photoW, photoH, 26);
+      ctx.rect(photoX, photoY, photoW, photoH);
       ctx.clip();
 
-      // Soft blurred cover backdrop so portrait photos never have harsh bars
+      // Soft blurred cover backdrop so portrait photos fill edge-to-edge cleanly
       const coverScale = Math.max(photoW / img.width, photoH / img.height);
       const coverW = img.width * coverScale;
       const coverH = img.height * coverScale;
       ctx.save();
-      ctx.filter = "blur(26px)";
-      ctx.globalAlpha = 0.5;
+      ctx.filter = "blur(24px)";
+      ctx.globalAlpha = 0.6;
       ctx.drawImage(
         img,
         photoX + (photoW - coverW) / 2,
@@ -588,133 +646,89 @@ export async function generateLostFoundPoster(post: LostFoundPost): Promise<void
         drawW,
         drawH
       );
-
       ctx.restore();
     }
   } else {
-    ctx.fillStyle = "#94a3b8";
+    ctx.fillStyle = "#6b7280";
     ctx.font = `700 36px ${FONT}`;
     ctx.textAlign = "center";
     ctx.fillText("ยังไม่ได้แนบรูปภาพ", W / 2, photoY + photoH / 2);
   }
 
-  // Always draw sleek bottom vignette overlay inside photo frame so white Pet Name is always legible
+  // 4. Iconic Yellow Speech Bubble overlapping Top-Right of Photo!
+  const bubbleName = post.petName ? post.petName : `${post.species}หลง`;
+  const bubbleR = 148;
+  const bubbleCx = W - 178;
+  const bubbleCy = photoY + 72;
+
   ctx.save();
+  ctx.fillStyle = palette.bubbleBg;
   ctx.beginPath();
-  ctx.roundRect(photoX, photoY, photoW, photoH, 26);
-  ctx.clip();
-  const vignette = ctx.createLinearGradient(0, photoY + photoH - 180, 0, photoY + photoH);
-  vignette.addColorStop(0, "rgba(15, 23, 42, 0)");
-  vignette.addColorStop(0.5, "rgba(15, 23, 42, 0.58)");
-  vignette.addColorStop(1, "rgba(15, 23, 42, 0.88)");
-  ctx.fillStyle = vignette;
-  ctx.fillRect(photoX, photoY + photoH - 180, photoW, 180);
-  ctx.restore();
-
-  // Top-left Province pill on Photo
-  const provText = `จ.${post.province || "มหาสารคาม"}`;
-  ctx.font = `700 24px ${FONT}`;
-  const provW = Math.min(360, ctx.measureText(provText).width + 66);
-  ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
-  ctx.beginPath();
-  ctx.roundRect(photoX + 20, photoY + 20, provW, 48, 24);
+  ctx.arc(bubbleCx, bubbleCy, bubbleR, 0, Math.PI * 2);
   ctx.fill();
-  drawVectorMapPin(ctx, photoX + 46, photoY + 44, 24, "#34d399");
-  ctx.fillStyle = "#ffffff";
-  ctx.textAlign = "left";
-  ctx.fillText(provText, photoX + 66, photoY + 52);
-
-  // Top-right High-Contrast Reward Badge on Photo
-  if (post.reward && !isReunited) {
-    const rewardText = `มีสินน้ำใจ ${post.reward}`;
-    ctx.font = `800 28px ${FONT}`;
-    const rw = Math.min(460, ctx.measureText(rewardText).width + 52);
-    ctx.save();
-    ctx.shadowColor = "rgba(245, 158, 11, 0.45)";
-    ctx.shadowBlur = 18;
-    ctx.shadowOffsetY = 6;
-    ctx.fillStyle = "#facc15";
-    ctx.beginPath();
-    ctx.roundRect(photoX + photoW - rw - 20, photoY + 18, rw, 54, 27);
-    ctx.fill();
-    ctx.restore();
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(photoX + photoW - rw - 20, photoY + 18, rw, 54, 27);
-    ctx.stroke();
-
-    ctx.fillStyle = "#451a03";
-    ctx.textAlign = "center";
-    ctx.fillText(rewardText, photoX + photoW - rw / 2 - 20, photoY + 55);
-  }
-
-  // Bottom-left Giant Pet Name + Species Badge overlaid cleanly on vignette
-  const titleText = post.petName ? post.petName : `พบ${post.species}พลัดหลง`;
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `800 58px ${FONT}`;
-  ctx.fillText(titleText, photoX + 28, photoY + photoH - 30);
-
-  const spBadge = post.species;
-  ctx.font = `800 26px ${FONT}`;
-  const spW = ctx.measureText(spBadge).width + 44;
-  ctx.fillStyle = accentPrimary;
+  // Speech bubble pointer tail pointing down-left toward the pet
   ctx.beginPath();
-  ctx.roundRect(photoX + photoW - spW - 24, photoY + photoH - 72, spW, 48, 24);
+  ctx.moveTo(bubbleCx - 115, bubbleCy + 78);
+  ctx.lineTo(bubbleCx - 176, bubbleCy + 148);
+  ctx.lineTo(bubbleCx - 58, bubbleCy + 128);
+  ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = "#ffffff";
+
+  // Speech bubble text
   ctx.textAlign = "center";
-  ctx.fillText(spBadge, photoX + photoW - spW / 2 - 24, photoY + photoH - 39);
+  ctx.fillStyle = palette.bubbleText;
+  ctx.font = `700 28px ${FONT}`;
+  ctx.fillText(isLost ? "น้องชื่อ" : "ประกาศ", bubbleCx, bubbleCy - 38);
 
-  // 3. Clean Editorial Info Card (802..1122px)
-  const infoY = 804;
-  const infoH = 318;
-  ctx.save();
-  ctx.shadowColor = "rgba(15, 23, 42, 0.05)";
-  ctx.shadowBlur = 16;
-  ctx.shadowOffsetY = 4;
-  ctx.fillStyle = "#ffffff";
-  ctx.beginPath();
-  ctx.roundRect(44, infoY, W - 88, infoH, 28);
-  ctx.fill();
-  ctx.restore();
-  ctx.strokeStyle = "#e2e8f0";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(44, infoY, W - 88, infoH, 28);
-  ctx.stroke();
-
-  // Trait Chips Row
-  ctx.textAlign = "left";
-  const traitList = [
-    post.breed ? `พันธุ์ ${post.breed}` : null,
-    post.color ? `สี ${post.color}` : null,
-    post.gender && post.gender !== "ไม่ทราบ" && post.gender !== "ไม่ระบุ"
-      ? `เพศ${post.gender}`
-      : null,
-  ].filter(Boolean) as string[];
-
-  let chipX = 76;
-  const chipY = infoY + 26;
-  ctx.font = `700 24px ${FONT}`;
-  for (const t of traitList) {
-    const cw = ctx.measureText(t).width + 36;
-    if (chipX + cw > W - 76) break;
-    ctx.fillStyle = accentSoft;
-    ctx.beginPath();
-    ctx.roundRect(chipX, chipY, cw, 44, 22);
-    ctx.fill();
-    ctx.fillStyle = accentText;
-    ctx.fillText(t, chipX + 18, chipY + 30);
-    chipX += cw + 12;
+  let nameFontSize = 62;
+  ctx.font = `800 ${nameFontSize}px ${FONT}`;
+  while (ctx.measureText(bubbleName).width > bubbleR * 1.65 && nameFontSize > 30) {
+    nameFontSize -= 4;
+    ctx.font = `800 ${nameFontSize}px ${FONT}`;
   }
+  ctx.fillText(bubbleName, bubbleCx, bubbleCy + 34);
 
-  // Location Row with Vector Pin
-  const locY = traitList.length > 0 ? infoY + 114 : infoY + 62;
-  drawVectorMapPin(ctx, 90, locY - 8, 28, accentPrimary);
-  ctx.fillStyle = "#0f172a";
-  ctx.font = `800 30px ${FONT}`;
+  if (post.species) {
+    ctx.font = `700 24px ${FONT}`;
+    ctx.globalAlpha = 0.78;
+    ctx.fillText(`(${post.species})`, bubbleCx, bubbleCy + 78);
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+
+  // 5. Iconic Tilted Red Ribbon overlapping Bottom-Center of Photo!
+  const ribbonLabel =
+    post.reward && !isReunited
+      ? `สินน้ำใจ: ${post.reward}`
+      : `จ.${post.province || "มหาสารคาม"}`;
+  ctx.save();
+  ctx.translate(W / 2, photoY + photoH - 6);
+  ctx.rotate(-0.045); // Classic -2.6deg graphic tilt
+  ctx.font = `800 54px ${FONT}`;
+  const ribbonW = Math.min(W - 180, Math.max(520, ctx.measureText(ribbonLabel).width + 96));
+  const ribbonH = 112;
+  ctx.fillStyle = palette.ribbonBg;
+  ctx.fillRect(-ribbonW / 2, -ribbonH / 2, ribbonW, ribbonH);
+  ctx.fillStyle = palette.ribbonText;
+  ctx.textAlign = "center";
+  ctx.fillText(ribbonLabel, 0, 20);
+  ctx.restore();
+
+  // 6. Clean Centered Editorial Body Text Directly on Canvas (890..1155px)
+  ctx.textAlign = "center";
+  ctx.fillStyle = palette.bodyText;
+  ctx.font = `800 38px ${FONT}`;
+  ctx.fillText(
+    isReunited
+      ? "ขอบคุณทุกท่านที่ช่วยแชร์จนเจอน้องครับ!"
+      : isLost
+        ? "ช่วยตามหาน้องกลับบ้านด้วยนะครับ!"
+        : "ช่วยแชร์ตามหาเจ้าของน้องด้วยนะครับ!",
+    W / 2,
+    938
+  );
+
+  // Location & Date line
   const locLine = [
     post.province ? `จ.${post.province}` : null,
     post.area || null,
@@ -722,103 +736,73 @@ export async function generateLostFoundPoster(post: LostFoundPost): Promise<void
   ]
     .filter(Boolean)
     .join(" • ");
-  wrapCanvasText(ctx, locLine, 118, locY, W - 196, 38, 1);
-
-  // Date Row with Vector Calendar
-  const dateY = locY + 48;
-  drawVectorCalendar(ctx, 90, dateY - 9, 24, "#64748b");
-  ctx.fillStyle = "#475569";
-  ctx.font = `600 25px ${FONT}`;
-  ctx.fillText(
-    `วันที่${isLost ? "หาย" : "พบ"}: ${formatThaiDate(post.eventDate)}`,
-    118,
-    dateY
+  ctx.fillStyle = palette.bodyText;
+  ctx.font = `700 32px ${FONT}`;
+  const afterLocY = wrapCenteredCanvasText(
+    ctx,
+    `พิกัดล่าสุด: ${locLine}`,
+    W / 2,
+    998,
+    W - 140,
+    42,
+    2
   );
 
-  // Subtle horizontal divider + Details
-  if (post.details) {
-    const divY = dateY + 24;
-    ctx.strokeStyle = "#f1f5f9";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(76, divY);
-    ctx.lineTo(W - 76, divY);
-    ctx.stroke();
-
-    ctx.fillStyle = "#334155";
-    ctx.font = `500 25px ${FONT}`;
-    wrapCanvasText(ctx, post.details, 76, divY + 38, W - 152, 36, 2);
+  // Traits & Details centered cleanly
+  const traitBits = [
+    post.breed ? `พันธุ์${post.breed}` : null,
+    post.color ? `สี${post.color}` : null,
+    post.eventDate ? `วันที่${isLost ? "หาย" : "พบ"} ${formatThaiDate(post.eventDate)}` : null,
+  ].filter(Boolean);
+  const subDetails = [traitBits.join(" • "), post.details?.trim()].filter(Boolean).join(" — ");
+  if (subDetails) {
+    ctx.fillStyle = palette.subText;
+    ctx.font = `600 26px ${FONT}`;
+    wrapCenteredCanvasText(ctx, subDetails, W / 2, afterLocY + 8, W - 140, 36, 2);
   }
 
-  // 4. Giant High-Contrast Phone CTA Footer + QR Code (1144..1314px)
-  const footerY = 1142;
-  const footerH = 170;
-  ctx.save();
-  ctx.shadowColor = "rgba(15, 23, 42, 0.18)";
-  ctx.shadowBlur = 24;
-  ctx.shadowOffsetY = 8;
-  ctx.fillStyle = "#0f172a";
-  ctx.beginPath();
-  ctx.roundRect(44, footerY, W - 88, footerH, 30);
-  ctx.fill();
-  ctx.restore();
+  // 7. Full-Bleed Edge-to-Edge High-Impact Bottom Call Bar + QR Code (1175..1350px)
+  const barY = 1176;
+  const barH = 174;
+  ctx.fillStyle = palette.barBg;
+  ctx.fillRect(0, barY, W, barH);
 
-  // Vibrant Phone Circle Icon on left
-  ctx.fillStyle = accentPrimary;
-  ctx.beginPath();
-  ctx.arc(112, footerY + footerH / 2, 38, 0, Math.PI * 2);
-  ctx.fill();
-  drawVectorPhone(ctx, 112, footerY + footerH / 2, 34, "#ffffff");
-
-  // Contact Label & Giant Phone Number (or Source Link CTA)
   const hasDirectPhone = Boolean(post.contactPhone && /\d{6,}/.test(post.contactPhone));
   ctx.textAlign = "left";
-  ctx.fillStyle = "#cbd5e1";
-  ctx.font = `600 22px ${FONT}`;
+  ctx.fillStyle = palette.barAccent;
+  ctx.font = `700 24px ${FONT}`;
   ctx.fillText(
     hasDirectPhone
-      ? `พบเห็นกรุณาโทรแจ้งทันที${post.contactName ? ` (${post.contactName})` : ""}`
+      ? `พบเห็นกรุณาติดต่อ${post.contactName ? ` (${post.contactName})` : ""}`
       : "เคสแชร์พิกัดจากโพสต์สาธารณะ (สแกน QR ดูต้นทาง)",
-    168,
-    footerY + 52
+    56,
+    barY + 52
   );
 
-  ctx.fillStyle = "#ffffff";
-  ctx.font = hasDirectPhone ? `800 54px ${FONT}` : `800 36px ${FONT}`;
+  ctx.fillStyle = palette.barText;
+  ctx.font = hasDirectPhone ? `800 68px ${FONT}` : `800 40px ${FONT}`;
   ctx.fillText(
-    hasDirectPhone ? post.contactPhone : "ติดต่อผ่านโพสต์ต้นทาง FB",
-    168,
-    footerY + (hasDirectPhone ? 114 : 108)
+    hasDirectPhone ? `โทร ${post.contactPhone}` : "ติดต่อผ่านโพสต์ต้นทาง FB",
+    56,
+    barY + (hasDirectPhone ? 124 : 114)
   );
 
-  ctx.fillStyle = "#34d399";
+  ctx.fillStyle = palette.barAccent;
   ctx.font = `700 20px ${FONT}`;
-  ctx.fillText("SmilePet Find • smilepet.site/find", 168, footerY + 148);
+  ctx.fillText("SmilePet Find • smilepet.site/find", 56, barY + 156);
 
-  // Right-side Scannable QR Code Card
+  // Right-side Crisp White QR Code Box
   const hasRealId = Boolean(post.id && !post.id.startsWith("poster-"));
   const qrTargetUrl = hasRealId
     ? `https://smilepet.site/find/${post.id}`
     : "https://smilepet.site/find";
 
-  const qrBoxSize = 132;
-  const qrBoxX = W - 44 - 22 - qrBoxSize;
-  const qrBoxY = footerY + (footerH - qrBoxSize) / 2;
+  const qrBoxSize = 136;
+  const qrBoxX = W - 44 - qrBoxSize;
+  const qrBoxY = barY + (barH - qrBoxSize) / 2;
 
-  // Vertical subtle divider & scan label left of QR
-  ctx.textAlign = "right";
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = `600 18px ${FONT}`;
-  ctx.fillText("สแกนดูพิกัด", qrBoxX - 16, footerY + 76);
-  ctx.fillStyle = "#e2e8f0";
-  ctx.font = `700 20px ${FONT}`;
-  ctx.fillText("แจ้งเบาะแส", qrBoxX - 16, footerY + 104);
-
-  // White rounded QR frame
   ctx.fillStyle = "#ffffff";
-  ctx.beginPath();
-  ctx.roundRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 18);
-  ctx.fill();
+  ctx.fillRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize);
 
   try {
     const QRCode = await import("qrcode");
@@ -826,20 +810,121 @@ export async function generateLostFoundPoster(post: LostFoundPost): Promise<void
       width: 240,
       margin: 1,
       errorCorrectionLevel: "M",
-      color: { dark: "#0f172a", light: "#ffffff" },
+      color: { dark: "#09090b", light: "#ffffff" },
     });
     const qrImg = await loadImageForCanvas(qrDataUrl);
     if (qrImg) {
-      ctx.drawImage(qrImg, qrBoxX + 8, qrBoxY + 8, qrBoxSize - 16, qrBoxSize - 16);
+      ctx.drawImage(qrImg, qrBoxX + 6, qrBoxY + 6, qrBoxSize - 12, qrBoxSize - 12);
     }
   } catch (err) {
     console.warn("QR generation skipped:", err);
   }
 
-  // Trigger PNG Download
+  // 8. Optional A4 Tear-off Phone Strips (1350..1528px)
+  if (format === "a4_tearoff") {
+    const stripTop = 1360;
+    const stripBottom = H - 12;
+    const stripCount = 6;
+    const stripX = 36;
+    const stripW = (W - 72) / stripCount;
+
+    ctx.save();
+    ctx.strokeStyle = "#64748b";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath();
+    ctx.moveTo(stripX, stripTop);
+    ctx.lineTo(W - stripX, stripTop);
+    ctx.stroke();
+    ctx.restore();
+
+    const cutLabel = "ตัดตามเส้นประ • ฉีกเบอร์โทรติดต่อ";
+    ctx.font = `700 16px ${FONT}`;
+    const cutW = ctx.measureText(cutLabel).width + 24;
+    ctx.fillStyle = palette.canvasBg;
+    ctx.fillRect((W - cutW) / 2, stripTop - 12, cutW, 24);
+    ctx.fillStyle = "#374151";
+    ctx.textAlign = "center";
+    ctx.fillText(cutLabel, W / 2, stripTop + 5);
+
+    const tearPhone = hasDirectPhone ? post.contactPhone : "smilepet.site/find";
+    const tearPet = (post.petName || post.species).slice(0, 14);
+
+    for (let i = 0; i < stripCount; i++) {
+      const cellX = stripX + i * stripW;
+      const cellY = stripTop + 14;
+      const cellH = stripBottom - cellY;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(cellX + 4, cellY, stripW - 8, cellH);
+      ctx.strokeStyle = "#9ca3af";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(cellX + 4, cellY, stripW - 8, cellH);
+
+      if (i > 0) {
+        ctx.save();
+        ctx.strokeStyle = "#64748b";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.moveTo(cellX, stripTop);
+        ctx.lineTo(cellX, stripBottom);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = palette.barBg;
+      ctx.fillRect(cellX + 4, cellY, stripW - 8, 10);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#09090b";
+      ctx.font = `800 18px ${FONT}`;
+      ctx.fillText(tearPet, cellX + stripW / 2, cellY + 42);
+
+      ctx.fillStyle = palette.ribbonBg;
+      ctx.font = `800 20px ${FONT}`;
+      ctx.fillText(tearPhone, cellX + stripW / 2, cellY + 84);
+
+      ctx.fillStyle = "#4b5563";
+      ctx.font = `600 13px ${FONT}`;
+      ctx.fillText(`จ.${(post.province || "").slice(0, 12)}`, cellX + stripW / 2, cellY + 114);
+      ctx.fillStyle = "#059669";
+      ctx.font = `700 12px ${FONT}`;
+      ctx.fillText("smilepet.site/find", cellX + stripW / 2, cellY + 142);
+    }
+  }
+
+  return canvas;
+}
+
+/**
+ * Generate & download a Lost/Found pet poster PNG, and return a File for Web Share API.
+ */
+export async function generateLostFoundPoster(
+  post: LostFoundPost,
+  options?: PosterOptions
+): Promise<File | null> {
+  const canvas = await renderLostFoundPosterCanvas(post, options);
+  if (!canvas) return null;
+
+  const formatSuffix = options?.format === "a4_tearoff" ? "-a4" : "";
+  const filename = `smilepet-find-${post.type}${formatSuffix}-${post.id.slice(0, 8)}.png`;
+
   const dataUrl = canvas.toDataURL("image/png");
   const link = document.createElement("a");
-  link.download = `smilepet-find-${post.type}-${post.id.slice(0, 8)}.png`;
+  link.download = filename;
   link.href = dataUrl;
   link.click();
+
+  try {
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), "image/png")
+    );
+    if (blob) {
+      return new File([blob], filename, { type: "image/png" });
+    }
+  } catch {
+    // Fallback if toBlob unsupported
+  }
+  return null;
 }

@@ -28,6 +28,10 @@ import {
   Copy,
   X,
   Map as MapIcon,
+  Scissors,
+  Palette,
+  Smartphone,
+  Printer,
 } from "lucide-react";
 import { db, auth } from "@/lib/firebase/config";
 import { uploadImage } from "@/lib/firebase/storage";
@@ -38,6 +42,8 @@ import {
   generateLostFoundPoster,
   formatThaiDate,
   type LostFoundPost,
+  type PosterFormat,
+  type PosterTheme,
 } from "@/lib/lostFoundUtils";
 
 const LostFoundMap = dynamic(() => import("@/components/lost-found/LostFoundMap"), {
@@ -105,8 +111,9 @@ export function PosterBuilderClient() {
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [details, setDetails] = useState("");
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
-  const [photoDataUrl, setPhotoDataUrl] = useState("");
+  const [photos, setPhotos] = useState<{ file: File; dataUrl: string }[]>([]);
+  const [primaryPhotoIdx, setPrimaryPhotoIdx] = useState(0);
+  const photoDataUrl = photos[primaryPhotoIdx]?.dataUrl || photos[0]?.dataUrl || "";
   const [publishToMap, setPublishToMap] = useState(true);
   const [lat, setLat] = useState<number | null>(null);
   const [lng, setLng] = useState<number | null>(null);
@@ -118,6 +125,33 @@ export function PosterBuilderClient() {
   const [publishedPostId, setPublishedPostId] = useState<string | null>(null);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [posterFormat, setPosterFormat] = useState<PosterFormat>("social");
+  const [posterTheme, setPosterTheme] = useState<PosterTheme>("urgent");
+  const [lastPosterFile, setLastPosterFile] = useState<File | null>(null);
+  const [previewQrUrl, setPreviewQrUrl] = useState<string>("");
+
+  useEffect(() => {
+    let active = true;
+    const targetUrl = publishedPostId
+      ? `https://smilepet.site/find/${publishedPostId}`
+      : "https://smilepet.site/find";
+    import("qrcode")
+      .then((QRCode) =>
+        QRCode.toDataURL(targetUrl, {
+          width: 160,
+          margin: 1,
+          errorCorrectionLevel: "M",
+          color: { dark: "#09090b", light: "#ffffff" },
+        })
+      )
+      .then((url) => {
+        if (active) setPreviewQrUrl(url);
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [publishedPostId]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => setCurrentUser(u));
@@ -125,16 +159,37 @@ export function PosterBuilderClient() {
   }, []);
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setPhotoFile(file);
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setPhotoDataUrl(reader.result);
+    const selected = Array.from(e.target.files || []);
+    if (selected.length === 0) return;
+
+    const remaining = Math.max(0, 3 - photos.length);
+    const toAdd = selected.slice(0, remaining);
+    if (toAdd.length === 0) {
+      alert("อัปโหลดได้สูงสุด 3 รูปครับ (ลบรูปเดิมก่อนหากต้องการเปลี่ยน)");
+      return;
+    }
+
+    toAdd.forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") {
+          const dataUrl = reader.result;
+          setPhotos((prev) => (prev.length < 3 ? [...prev, { file, dataUrl }] : prev));
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+    e.target.value = "";
+  };
+
+  const handleRemovePhoto = (idx: number) => {
+    setPhotos((prev) => {
+      const next = prev.filter((_, i) => i !== idx);
+      if (primaryPhotoIdx >= next.length) {
+        setPrimaryPhotoIdx(Math.max(0, next.length - 1));
       }
-    };
-    reader.readAsDataURL(file);
+      return next;
+    });
   };
 
   const handleUseGps = () => {
@@ -169,14 +224,25 @@ export function PosterBuilderClient() {
         }
       }
 
-      let finalImageUrl = "";
-      if (photoFile) {
-        const compressed = await compressImageFile(photoFile, 960, 0.78);
-        finalImageUrl = await uploadImage(
+      // Reorder so primary poster photo is first in imageUrls
+      const orderedPhotos =
+        photos.length > 0
+          ? [
+              photos[primaryPhotoIdx] || photos[0],
+              ...photos.filter((_, i) => i !== (photos[primaryPhotoIdx] ? primaryPhotoIdx : 0)),
+            ]
+          : [];
+
+      const uploadedUrls: string[] = [];
+      for (const item of orderedPhotos) {
+        const compressed = await compressImageFile(item.file, 960, 0.78);
+        const url = await uploadImage(
           compressed,
-          `lost_found/${Date.now()}_${compressed.name}`
+          `lost_found/${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${compressed.name}`
         );
+        uploadedUrls.push(url);
       }
+      const finalImageUrl = uploadedUrls[0] || "";
       const nowIso = new Date().toISOString();
       const docRef = await addDoc(collection(db, "lost_found_posts"), {
         type,
@@ -197,6 +263,7 @@ export function PosterBuilderClient() {
         contactName: contactName.trim() || "ผู้แจ้ง",
         contactPhone: contactPhone.trim(),
         imageUrl: finalImageUrl,
+        imageUrls: uploadedUrls,
         authorUid: currentUser?.uid || "",
         source: "poster_builder",
         sightingsCount: 0,
@@ -250,8 +317,12 @@ export function PosterBuilderClient() {
         createdAt: new Date().toISOString(),
       };
 
-      // Download poster (with scannable QR code) & track analytics
-      await generateLostFoundPoster(mockPost);
+      // Download poster (with scannable QR code, chosen theme & format) & track analytics
+      const exportedFile = await generateLostFoundPoster(mockPost, {
+        format: posterFormat,
+        theme: posterTheme,
+      });
+      setLastPosterFile(exportedFile);
       recordPosterDownload().catch(() => null);
 
       setShowSuccessModal(true);
@@ -284,6 +355,43 @@ export function PosterBuilderClient() {
     } catch {
       prompt("คัดลอกลิงก์ประกาศ:", url);
     }
+  };
+
+  const handleSharePosterFile = async () => {
+    const shareTitle = `${isLost ? "ตามหาสัตว์เลี้ยงหาย" : "พบสัตว์เลี้ยงพลัดหลง"}: ${petName.trim() || species} จ.${province}`;
+    const shareUrl = publishedPostId
+      ? `${window.location.origin}/find/${publishedPostId}`
+      : `${window.location.origin}/find`;
+    const shareText = `${shareTitle} — ${location.trim()} โทร ${contactPhone.trim()}\n${shareUrl}`;
+
+    if (
+      lastPosterFile &&
+      typeof navigator !== "undefined" &&
+      typeof navigator.canShare === "function" &&
+      navigator.canShare({ files: [lastPosterFile] })
+    ) {
+      try {
+        await navigator.share({
+          files: [lastPosterFile],
+          title: shareTitle,
+          text: shareText,
+        });
+        return;
+      } catch {
+        // User cancelled or share failed
+      }
+    }
+
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });
+        return;
+      } catch {
+        // User cancelled
+      }
+    }
+
+    alert("รูปโปสเตอร์ถูกบันทึกไว้ในเครื่องแล้ว สามารถนำไปโพสต์ใน Facebook หรือ LINE ได้เลยครับ");
   };
 
   const isLost = type === "lost";
@@ -346,7 +454,10 @@ export function PosterBuilderClient() {
             <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100">
               <button
                 type="button"
-                onClick={() => setType("lost")}
+                onClick={() => {
+                  setType("lost");
+                  if (posterTheme === "mint") setPosterTheme("urgent");
+                }}
                 className={`inline-flex items-center justify-center gap-1.5 py-2.5 rounded-lg text-xs sm:text-sm font-bold transition-all ${
                   isLost
                     ? "bg-rose-600 text-white shadow-xs"
@@ -357,7 +468,10 @@ export function PosterBuilderClient() {
               </button>
               <button
                 type="button"
-                onClick={() => setType("found")}
+                onClick={() => {
+                  setType("found");
+                  if (posterTheme === "urgent") setPosterTheme("mint");
+                }}
                 className={`inline-flex items-center justify-center gap-1.5 py-2.5 rounded-lg text-xs sm:text-sm font-bold transition-all ${
                   !isLost
                     ? "bg-mint-600 text-white shadow-xs"
@@ -368,51 +482,168 @@ export function PosterBuilderClient() {
               </button>
             </div>
 
-            {/* Photo Upload */}
+            {/* Format & Theme Selectors */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
+                  <Printer size={12} /> ขนาด / รูปแบบป้าย
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPosterFormat("social")}
+                    className={`inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl text-[11px] font-bold border transition-all ${
+                      posterFormat === "social"
+                        ? "bg-slate-900 text-white border-slate-900"
+                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    <Smartphone size={12} /> โซเชียล 4:5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPosterFormat("a4_tearoff")}
+                    className={`inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl text-[11px] font-bold border transition-all ${
+                      posterFormat === "a4_tearoff"
+                        ? "bg-slate-900 text-white border-slate-900"
+                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    <Scissors size={12} /> A4 ฉีกเบอร์
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
+                  <Palette size={12} /> ธีมสีโปสเตอร์
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: "urgent", label: "แดงด่วน", dot: "bg-rose-600" },
+                      { id: "yellow", label: "เหลือง-ดำ", dot: "bg-yellow-400 border border-slate-900" },
+                      { id: "mint", label: "มิ้นต์คลีน", dot: "bg-mint-600" },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setPosterTheme(t.id)}
+                      className={`inline-flex items-center justify-center gap-1 py-2 px-1.5 rounded-xl text-[11px] font-bold border transition-all ${
+                        posterTheme === t.id
+                          ? "bg-white text-slate-900 border-slate-900 ring-1 ring-slate-900"
+                          : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${t.dot}`} />
+                      <span className="truncate">{t.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Multi-Photo Upload (Up to 3 Photos) */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-2">
-                1. รูปถ่ายน้อง (แนะนำรูปเห็นหน้าและสีขนชัดเจน)
-              </label>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  1. รูปถ่ายน้อง (ใส่ได้สูงสุด 3 รูป • รูปหลักแสดงบนโปสเตอร์)
+                </label>
+                <span className="text-[11px] font-semibold text-slate-400">
+                  {photos.length}/3 รูป
+                </span>
+              </div>
               <input
                 ref={fileInputRef}
                 type="file"
                 accept="image/*"
+                multiple
                 onChange={handlePhotoChange}
                 className="hidden"
               />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full rounded-2xl border-2 border-dashed border-slate-200 hover:border-mint-400 bg-slate-50/70 hover:bg-mint-50/40 p-4 transition-colors flex items-center justify-center gap-3"
-              >
-                {photoDataUrl ? (
-                  <>
-                    <img
-                      src={photoDataUrl}
-                      alt="ตัวอย่างรูปสัตว์เลี้ยง"
-                      className="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0"
-                    />
-                    <div className="text-left">
-                      <p className="text-sm font-bold text-slate-900">เลือกรูปแล้ว</p>
-                      <p className="text-xs text-mint-700 font-semibold">
-                        แตะเพื่อเปลี่ยนรูปใหม่
-                      </p>
-                    </div>
-                  </>
-                ) : (
+
+              {photos.length > 0 ? (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {photos.map((p, idx) => {
+                      const isPrimary = idx === primaryPhotoIdx;
+                      return (
+                        <div
+                          key={idx}
+                          className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all ${
+                            isPrimary
+                              ? "border-mint-600 ring-2 ring-mint-500/20"
+                              : "border-slate-200 hover:border-slate-300"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setPrimaryPhotoIdx(idx)}
+                            className="w-full h-full block"
+                            title="ตั้งเป็นรูปหลักบนโปสเตอร์"
+                          >
+                            <img
+                              src={p.dataUrl}
+                              alt={`รูปน้อง ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                          {isPrimary ? (
+                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-mint-600 text-white text-[9px] font-bold">
+                              รูปหลักโปสเตอร์
+                            </span>
+                          ) : (
+                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-slate-900/70 text-white text-[9px] font-semibold">
+                              รูปเพิ่มเติม #{idx + 1}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePhoto(idx)}
+                            aria-label="ลบรูปนี้"
+                            className="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/75 hover:bg-rose-600 text-white flex items-center justify-center transition-colors"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      );
+                    })}
+
+                    {photos.length < 3 && (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="aspect-square rounded-xl border-2 border-dashed border-slate-200 hover:border-mint-400 bg-slate-50/70 hover:bg-mint-50/40 flex flex-col items-center justify-center gap-1 text-slate-500 transition-colors"
+                      >
+                        <Upload size={18} />
+                        <span className="text-[11px] font-bold">เพิ่มรูป</span>
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    * แตะที่รูปเพื่อสลับเป็น <strong>รูปหลักบนโปสเตอร์</strong> (รูปที่เหลือจะแสดงในหน้าประกาศบนแผนที่ให้คนดูหลายมุม)
+                  </p>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full rounded-2xl border-2 border-dashed border-slate-200 hover:border-mint-400 bg-slate-50/70 hover:bg-mint-50/40 p-4 transition-colors flex items-center justify-center gap-3"
+                >
                   <div className="py-3 text-center space-y-1">
                     <div className="w-10 h-10 rounded-full bg-white border border-slate-200 flex items-center justify-center mx-auto text-slate-600">
                       <Upload size={18} />
                     </div>
                     <p className="text-sm font-bold text-slate-800">
-                      แตะเพื่อเลือกรูปน้องจากเครื่อง
+                      แตะเพื่อเลือกรูปน้อง (ได้สูงสุด 3 รูป)
                     </p>
                     <p className="text-xs text-slate-500">
-                      รองรับรูปแนวตั้งและแนวนอน (ไม่ส่งรูปขึ้นเซิร์ฟเวอร์)
+                      รูปที่ 1 ขึ้นโปสเตอร์ • รูปที่ 2–3 แสดงมุมเพิ่มเติมในหน้าประกาศแผนที่
                     </p>
                   </div>
-                )}
-              </button>
+                </button>
+              )}
             </div>
 
             {/* Species Pills */}
@@ -693,102 +924,182 @@ export function PosterBuilderClient() {
             </button>
           </form>
 
-          {/* Live Preview Column */}
+          {/* Live Preview Column — Iconic Flat Graphic Style */}
           <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs">
-              <div
-                className={`px-4 py-3 text-center text-white ${
-                  isLost
-                    ? "bg-gradient-to-r from-rose-500 to-rose-700"
-                    : "bg-gradient-to-r from-mint-500 to-emerald-700"
-                }`}
-              >
-                <p className="text-base font-extrabold tracking-tight">
-                  {isLost ? "ประกาศตามหาสัตว์เลี้ยงหาย" : "ประกาศพบสัตว์เลี้ยงพลัดหลง"}
-                </p>
-                <p className="text-[11px] text-white/90">
-                  SmilePet Find • 77 จังหวัดทั่วไทย
-                </p>
-              </div>
-
-              <div className="p-4 space-y-3">
-                {/* Photo Preview */}
-                <div className="relative aspect-[4/3] rounded-xl overflow-hidden bg-slate-100 border border-slate-200/70 flex items-center justify-center">
-                  {photoDataUrl ? (
-                    <img
-                      src={photoDataUrl}
-                      alt="ตัวอย่างโปสเตอร์"
-                      className="w-full h-full object-contain bg-slate-900/5"
-                    />
-                  ) : (
-                    <div className="text-center text-slate-400 space-y-1.5 px-4">
-                      <ImageIcon size={28} className="mx-auto opacity-60" />
-                      <p className="text-xs font-medium">
-                        ตัวอย่างรูปน้องจะแสดงตรงนี้
-                      </p>
-                    </div>
-                  )}
-                  {isLost && reward.trim() && (
-                    <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400 text-slate-950 text-xs font-extrabold shadow-sm">
-                      <Gift size={12} /> สินน้ำใจ {reward.trim()}
-                    </span>
-                  )}
-                </div>
-
-                {/* Details Preview */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-lg font-extrabold text-[#111827] truncate">
-                      {petName.trim() || (isLost ? "ชื่อน้อง..." : `พบ${species}พลัดหลง`)}
-                    </p>
-                    <span className="shrink-0 text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                      {species}
-                    </span>
-                  </div>
-                  {(breed.trim() || color.trim()) && (
-                    <p className="text-xs text-slate-600">
-                      {[breed.trim(), color.trim()].filter(Boolean).join(" • ")}
-                    </p>
-                  )}
-                  <div className="pt-1 space-y-1 text-xs text-slate-700">
-                    <p className="flex items-start gap-1.5">
-                      <MapPin size={14} className="text-mint-600 shrink-0 mt-0.5" />
-                      <span>
-                        จ.{province}
-                        {location.trim() ? ` — ${location.trim()}` : " — ระบุจุดที่หาย/พบ"}
-                      </span>
-                    </p>
-                    <p className="flex items-center gap-1.5">
-                      <Calendar size={14} className="text-slate-400 shrink-0" />
-                      <span>
-                        วันที่{isLost ? "หาย" : "พบ"}: {formatThaiDate(eventDate)}
-                      </span>
-                    </p>
-                  </div>
-                  {details.trim() && (
-                    <p className="text-xs text-slate-600 bg-slate-50 rounded-lg p-2.5 border border-slate-100">
-                      {details.trim()}
-                    </p>
-                  )}
-                </div>
-
-                {/* Phone Callout */}
-                <div
-                  className={`rounded-xl p-3 text-center ${
-                    isLost
-                      ? "bg-rose-50 border border-rose-200 text-rose-800"
-                      : "bg-mint-50 border border-mint-200 text-mint-800"
+            <div
+              className={`rounded-2xl overflow-hidden shadow-md border border-slate-300/80 ${
+                posterTheme === "yellow"
+                  ? "bg-[#fef08a]"
+                  : posterTheme === "mint"
+                    ? "bg-[#eef2f1]"
+                    : "bg-[#e5e7eb]"
+              }`}
+            >
+              {/* Giant Top Headline */}
+              <div className="pt-4 pb-2 px-4 text-center">
+                <p
+                  className={`text-4xl sm:text-5xl font-black tracking-tight leading-none ${
+                    posterTheme === "yellow"
+                      ? "text-slate-950"
+                      : posterTheme === "mint"
+                        ? "text-emerald-800"
+                        : "text-slate-600"
                   }`}
                 >
-                  <p className="text-[11px] font-semibold">
-                    พบเห็นกรุณาติดต่อ {contactName.trim() || "เจ้าของ"}
+                  {isLost
+                    ? species === "แมว"
+                      ? "แมวหาย"
+                      : species === "สุนัข"
+                        ? "หมาหาย"
+                        : species === "นก"
+                          ? "นกหาย"
+                          : "สัตว์เลี้ยงหาย"
+                    : species === "แมว"
+                      ? "พบแมวหลง"
+                      : species === "สุนัข"
+                        ? "พบหมาหลง"
+                        : "พบสัตว์หลง"}
+                </p>
+              </div>
+
+              {/* Clean Rectangular Photo + Speech Bubble + Tilted Red Ribbon */}
+              <div className="px-5 pt-2 pb-4">
+                <div className="relative">
+                  <div className="aspect-[4/3] w-full bg-slate-300 overflow-hidden flex items-center justify-center">
+                    {photoDataUrl ? (
+                      <img
+                        src={photoDataUrl}
+                        alt="ตัวอย่างโปสเตอร์"
+                        className="w-full h-full object-contain bg-slate-900/10"
+                      />
+                    ) : (
+                      <div className="text-center text-slate-500 space-y-1 px-4">
+                        <ImageIcon size={28} className="mx-auto opacity-60" />
+                        <p className="text-xs font-medium">ตัวอย่างรูปน้องจะแสดงตรงนี้</p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Iconic Yellow Speech Bubble (Top-Right) */}
+                  <div
+                    className={`absolute -top-4 -right-2 w-24 h-24 rounded-full flex flex-col items-center justify-center text-center p-2 shadow-sm ${
+                      posterTheme === "yellow"
+                        ? "bg-slate-950 text-yellow-300"
+                        : "bg-[#fff176] text-slate-950"
+                    }`}
+                  >
+                    <span className="text-[9px] font-bold leading-none">
+                      {isLost ? "น้องชื่อ" : "ประกาศ"}
+                    </span>
+                    <span className="text-sm font-black leading-tight truncate max-w-full mt-0.5">
+                      {petName.trim() || `${species}หลง`}
+                    </span>
+                    <span className="text-[9px] font-semibold opacity-75">({species})</span>
+                    {/* Pointer tail */}
+                    <span
+                      className={`absolute -bottom-1 left-2 w-4 h-4 rotate-45 ${
+                        posterTheme === "yellow" ? "bg-slate-950" : "bg-[#fff176]"
+                      }`}
+                    />
+                  </div>
+
+                  {/* Iconic Tilted Red Ribbon (Bottom-Center) */}
+                  <div className="flex justify-center -mt-5 relative z-10">
+                    <div
+                      className={`-rotate-2 px-5 py-2 font-black text-base tracking-tight shadow-sm ${
+                        posterTheme === "mint"
+                          ? "bg-emerald-600 text-white"
+                          : "bg-[#ef2323] text-white"
+                      }`}
+                    >
+                      {isLost && reward.trim()
+                        ? `สินน้ำใจ: ${reward.trim()}`
+                        : `จ.${province}`}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Clean Centered Body Text Directly on Canvas */}
+                <div className="text-center mt-4 space-y-1.5 px-2">
+                  <p className="text-sm font-black text-slate-950">
+                    {isLost
+                      ? "ช่วยตามหาน้องกลับบ้านด้วยนะครับ!"
+                      : "ช่วยแชร์ตามหาเจ้าของน้องด้วยนะครับ!"}
                   </p>
-                  <p className="text-lg font-extrabold tracking-wide inline-flex items-center gap-1.5 mt-0.5">
-                    <Phone size={16} />
-                    {contactPhone.trim() || "08X-XXX-XXXX"}
+                  <p className="text-xs font-bold text-slate-900 leading-snug">
+                    พิกัดล่าสุด: จ.{province}
+                    {location.trim() ? ` • ${location.trim()}` : " • ระบุจุดที่หาย/พบ"}
+                  </p>
+                  <p className="text-[11px] font-medium text-slate-700 leading-snug line-clamp-2">
+                    {[
+                      breed.trim() && `พันธุ์${breed.trim()}`,
+                      color.trim() && `สี${color.trim()}`,
+                      `วันที่${isLost ? "หาย" : "พบ"} ${formatThaiDate(eventDate)}`,
+                      details.trim(),
+                    ]
+                      .filter(Boolean)
+                      .join(" • ")}
                   </p>
                 </div>
               </div>
+
+              {/* Full-Bleed Vivid Bottom Call Bar + QR */}
+              <div
+                className={`px-4 py-3 flex items-center justify-between gap-2 ${
+                  posterTheme === "yellow"
+                    ? "bg-slate-950 text-yellow-300"
+                    : posterTheme === "mint"
+                      ? "bg-emerald-600 text-white"
+                      : "bg-[#ef2323] text-white"
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="text-[10px] opacity-90 font-semibold truncate">
+                    พบเห็นกรุณาติดต่อ ({contactName.trim() || "เจ้าของ"})
+                  </p>
+                  <p className="text-xl font-black tracking-wide leading-tight mt-0.5">
+                    โทร {contactPhone.trim() || "08X-XXX-XXXX"}
+                  </p>
+                  <p className="text-[9px] opacity-85 font-semibold">
+                    SmilePet Find • smilepet.site/find
+                  </p>
+                </div>
+                <div className="shrink-0 w-12 h-12 bg-white p-0.5 flex items-center justify-center">
+                  {previewQrUrl ? (
+                    <img
+                      src={previewQrUrl}
+                      alt="QR Code แจ้งเบาะแส"
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <span className="text-[8px] font-black text-slate-950">QR</span>
+                  )}
+                </div>
+              </div>
+
+              {/* A4 Tear-off Strips Preview */}
+              {posterFormat === "a4_tearoff" && (
+                <div className="px-3 py-2.5 border-t-2 border-dashed border-slate-400/70 space-y-1.5">
+                  <p className="text-[10px] text-center text-slate-600 font-semibold flex items-center justify-center gap-1">
+                    <Scissors size={11} /> ตัดตามเส้นประ • ฉีกเบอร์โทรติดต่อ (6 ช่องบนไฟล์ A4)
+                  </p>
+                  <div className="grid grid-cols-6 gap-1">
+                    {[...Array(6)].map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="border border-dashed border-slate-400 bg-white px-1 py-2 text-center"
+                      >
+                        <p className="text-[8px] font-bold text-slate-800 truncate">
+                          {petName.trim() || species}
+                        </p>
+                        <p className="text-[7px] font-extrabold text-red-600 truncate mt-0.5">
+                          {(contactPhone.trim() || "08X-XXX").slice(0, 9)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Funnel to Map Posting */}
@@ -811,47 +1122,94 @@ export function PosterBuilderClient() {
           </div>
         </div>
 
-        {/* SEO Helpful Tips & FAQ */}
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-2.5">
-            <h2 className="text-base font-bold text-[#111827] flex items-center gap-2">
-              <Share2 size={16} className="text-mint-600" />
-              ทริคทำป้ายหมาหาย-แมวหายให้คนช่วยหาเจอไว
+        {/* SEO Helpful Guide, How-To & FAQ (Below the Fold — Keeps Tool Clean) */}
+        <section className="space-y-4 pt-4">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-4">
+            <h2 className="text-base sm:text-lg font-extrabold text-[#111827]">
+              วิธีสร้างโปสเตอร์หมาหาย แมวหาย สัตว์เลี้ยงหาย ออนไลน์ฟรีใน 30 วินาที
             </h2>
-            <ul className="text-xs sm:text-sm text-slate-600 space-y-1.5 list-disc pl-5 leading-relaxed">
-              <li>ใช้รูปถ่ายที่เห็นหน้าและสีขน/ตำหนิชัดเจนที่สุด (รูปแนวตั้งระบบจะจัดวางให้ไม่โดนตัดหัว)</li>
-              <li>ระบุจุดสังเกตสำคัญ เช่น ใส่ปลอกคอสีอะไร หางกุด หรือมีแผลเป็น</li>
-              <li>หากน้องขี้ตกใจ ควรเขียนว่า &ldquo;ห้ามไล่จับ ให้โทรแจ้งทันที&rdquo; เพื่อไม่ให้น้องวิ่งเตลิด</li>
-              <li>โหลดรูปแล้วแชร์เข้ากลุ่ม Facebook ประจำจังหวัด/อำเภอ และกลุ่มไลน์หมู่บ้านทันที</li>
-            </ul>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              {[
+                {
+                  step: "1. เลือกขนาดและธีมสี",
+                  desc: "เลือกขนาดโซเชียล 4:5 แชร์ Facebook/LINE หรือใบปลิว A4 ที่มีช่องฉีกเบอร์โทร 6 ช่อง พร้อมธีมสีเตะตา 3 แบบ",
+                },
+                {
+                  step: "2. แนบรูปและจุดที่หาย",
+                  desc: "อัปโหลดรูปน้อง (รองรับรูปแนวตั้งไม่ตัดหัว) ระบุชื่อ สายพันธุ์ สีขน จังหวัด จุดสังเกต และเบอร์โทรติดต่อ",
+                },
+                {
+                  step: "3. ปักหมุดแผนที่อัตโนมัติ",
+                  desc: "เปิดลงแผนที่ 77 จังหวัดฟรี เพื่อให้คนใกล้เคียงเห็นประกาศและสแกน QR Code ส่งเบาะแสกลับมาได้ทันที",
+                },
+                {
+                  step: "4. โหลดหรือแชร์ทันที",
+                  desc: "กดดาวน์โหลดรูป PNG ความละเอียดสูง หรือกดแชร์รูปตรงเข้า LINE / กลุ่ม Facebook ชุมชนได้ในคลิกเดียว",
+                },
+              ].map((item) => (
+                <div
+                  key={item.step}
+                  className="rounded-xl bg-slate-50 border border-slate-200/70 p-3.5 space-y-1"
+                >
+                  <p className="font-extrabold text-slate-900">{item.step}</p>
+                  <p className="text-slate-600 leading-relaxed">{item.desc}</p>
+                </div>
+              ))}
+            </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-2.5">
-            <h2 className="text-base font-bold text-[#111827]">
-              คำถามที่พบบ่อย (FAQ)
-            </h2>
-            <div className="space-y-2.5 text-xs sm:text-sm text-slate-600">
-              <div>
-                <p className="font-bold text-slate-900">สร้างโปสเตอร์หมาหาย-แมวหาย เสียค่าใช้จ่ายไหม?</p>
-                <p>ฟรี 100% ไม่ต้องสมัครสมาชิก ไม่ต้องล็อกอิน และสร้างได้ไม่จำกัดจำนวนครั้ง</p>
-              </div>
-              <div>
-                <p className="font-bold text-slate-900">ไฟล์ภาพที่ได้เอาไปปริ้นท์ติดเสาไฟได้ไหม?</p>
-                <p>ได้ครับ ระบบสร้างไฟล์ PNG ความละเอียดสูง (1080×1350px) ชัดเจนทั้งแชร์ออนไลน์และสั่งพิมพ์กระดาษ A4</p>
-              </div>
-              <div className="pt-1 flex flex-wrap gap-2">
-                <Link
-                  href="/find/guide/lost-cat"
-                  className="text-xs font-semibold text-mint-700 hover:underline"
-                >
-                  อ่านคู่มือตามหาแมวหาย 24 ชม.แรก →
-                </Link>
-                <Link
-                  href="/find/guide/lost-dog"
-                  className="text-xs font-semibold text-mint-700 hover:underline"
-                >
-                  อ่านคู่มือตามหาหมาหาย 24 ชม.แรก →
-                </Link>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-2.5">
+              <h2 className="text-base font-bold text-[#111827] flex items-center gap-2">
+                <Share2 size={16} className="text-mint-600" />
+                ทริคทำป้ายหมาหาย-แมวหาย &amp; จุดติดใบปลิวให้เจอไว
+              </h2>
+              <ul className="text-xs sm:text-sm text-slate-600 space-y-1.5 list-disc pl-5 leading-relaxed">
+                <li>ใช้รูปถ่ายที่เห็นหน้าและสีขน/ตำหนิชัดเจนที่สุด (รูปแนวตั้งระบบจะจัดวางให้ไม่โดนตัดหัว)</li>
+                <li>ระบุจุดสังเกตสำคัญ เช่น ใส่ปลอกคอสีอะไร หางกุด หรือมีแผลเป็น</li>
+                <li>หากน้องขี้ตกใจ ควรเขียนว่า &ldquo;ห้ามไล่จับ ให้โทรแจ้งทันที&rdquo; เพื่อไม่ให้น้องวิ่งเตลิด</li>
+                <li>ปริ้นท์โหมด <strong>A4 ฉีกเบอร์</strong> ติดตามปากซอย ป้อมยาม ร้านสะดวกซื้อ ตลาดนัด และคลินิกสัตวแพทย์ในรัศมี 1–2 กม.</li>
+                <li>แชร์รูปโปสเตอร์ขนาด 4:5 เข้ากลุ่ม Facebook ประจำอำเภอ/จังหวัด และกลุ่มไลน์หมู่บ้านทันที</li>
+              </ul>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-2.5">
+              <h2 className="text-base font-bold text-[#111827]">
+                คำถามที่พบบ่อยเกี่ยวกับการสร้างโปสเตอร์สัตว์หาย (FAQ)
+              </h2>
+              <div className="space-y-2.5 text-xs sm:text-sm text-slate-600">
+                <div>
+                  <p className="font-bold text-slate-900">สร้างโปสเตอร์หมาหาย-แมวหาย เสียค่าใช้จ่ายไหม?</p>
+                  <p>ฟรี 100% ไม่ต้องสมัครสมาชิก ไม่ต้องล็อกอิน และสร้างได้ไม่จำกัดจำนวนครั้ง</p>
+                </div>
+                <div>
+                  <p className="font-bold text-slate-900">ทำใบปลิว A4 แบบมีช่องฉีกเบอร์โทรด้านล่างได้ไหม?</p>
+                  <p>ได้ครับ เลือกโหมด &ldquo;A4 ฉีกเบอร์&rdquo; ด้านบน ระบบจะเพิ่มเส้นประและแถบฉีกเบอร์โทร 6 ช่องพร้อมสั่งปริ้นท์ A4 ทันที</p>
+                </div>
+                <div>
+                  <p className="font-bold text-slate-900">QR Code บนโปสเตอร์เอาไว้ทำอะไร?</p>
+                  <p>คนเดินผ่านป้ายหรือเห็นรูปในกลุ่มเฟสสามารถสแกนเพื่อดูพิกัดจุดหายล่าสุดบนแผนที่และกดแจ้งเบาะแสได้ทันที</p>
+                </div>
+                <div className="pt-1 flex flex-wrap gap-3">
+                  <Link
+                    href="/find/guide/lost-cat"
+                    className="text-xs font-semibold text-mint-700 hover:underline"
+                  >
+                    คู่มือตามหาแมวหาย 24 ชม.แรก →
+                  </Link>
+                  <Link
+                    href="/find/guide/lost-dog"
+                    className="text-xs font-semibold text-mint-700 hover:underline"
+                  >
+                    คู่มือตามหาหมาหาย 24 ชม.แรก →
+                  </Link>
+                  <Link
+                    href="/find/guide/found-pet"
+                    className="text-xs font-semibold text-mint-700 hover:underline"
+                  >
+                    พบสัตว์หลงทำไงดี →
+                  </Link>
+                </div>
               </div>
             </div>
           </div>
@@ -888,9 +1246,16 @@ export function PosterBuilderClient() {
                 </div>
 
                 <div className="flex flex-col gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleSharePosterFile}
+                    className="w-full py-3 rounded-xl bg-mint-600 hover:bg-mint-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Share2 size={15} /> แชร์รูปโปสเตอร์เข้า LINE / Facebook ทันที
+                  </button>
                   <Link
                     href={`/find/${publishedPostId}`}
-                    className="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5"
+                    className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5"
                   >
                     <ExternalLink size={15} /> เปิดดูหน้าประกาศของคุณ
                   </Link>
@@ -923,6 +1288,13 @@ export function PosterBuilderClient() {
                 </div>
 
                 <div className="flex flex-col gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleSharePosterFile}
+                    className="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Share2 size={15} /> แชร์รูปโปสเตอร์เข้า LINE / Facebook ทันที
+                  </button>
                   <button
                     type="button"
                     onClick={handlePublishFromModal}

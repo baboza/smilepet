@@ -61,6 +61,7 @@ export default function LostFoundPostDetailPage({
   const [sightings, setSightings] = useState<LostFoundSighting[]>([]);
   const [loading, setLoading] = useState(true);
   const [isGeneratingPoster, setIsGeneratingPoster] = useState(false);
+  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
 
   // Sighting form
   const [sightingMsg, setSightingMsg] = useState("");
@@ -246,21 +247,57 @@ export default function LostFoundPostDetailPage({
           </div>
         ) : (
           <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
-            {post.imageUrl && (
-              <div className="relative w-full max-h-[460px] bg-slate-100 border-b border-slate-100 overflow-hidden flex items-center justify-center">
-                <img
-                  src={post.imageUrl}
-                  alt=""
-                  aria-hidden="true"
-                  className="absolute inset-0 w-full h-full object-cover blur-xl scale-110 opacity-35"
-                />
-                <img
-                  src={post.imageUrl}
-                  alt={post.petName || post.species}
-                  className="relative max-h-[460px] w-auto max-w-full object-contain"
-                />
-              </div>
-            )}
+            {(() => {
+              const gallery = Array.from(
+                new Set([post.imageUrl, ...(post.imageUrls || [])].filter(Boolean))
+              );
+              const currentSrc = gallery[activePhotoIdx] || gallery[0];
+              if (!currentSrc) return null;
+              return (
+                <div className="border-b border-slate-100">
+                  <div className="relative w-full max-h-[460px] bg-slate-100 overflow-hidden flex items-center justify-center">
+                    <img
+                      src={currentSrc}
+                      alt=""
+                      aria-hidden="true"
+                      className="absolute inset-0 w-full h-full object-cover blur-xl scale-110 opacity-35"
+                    />
+                    <img
+                      src={currentSrc}
+                      alt={post.petName || post.species}
+                      className="relative max-h-[460px] w-auto max-w-full object-contain"
+                    />
+                    {gallery.length > 1 && (
+                      <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-slate-900/75 text-white text-[11px] font-bold">
+                        {activePhotoIdx + 1} / {gallery.length}
+                      </span>
+                    )}
+                  </div>
+                  {gallery.length > 1 && (
+                    <div className="flex items-center justify-center gap-2 p-3 bg-white">
+                      {gallery.map((src, idx) => (
+                        <button
+                          key={src}
+                          type="button"
+                          onClick={() => setActivePhotoIdx(idx)}
+                          className={`w-16 h-16 rounded-xl overflow-hidden border-2 transition-all ${
+                            idx === activePhotoIdx
+                              ? "border-mint-600 ring-2 ring-mint-500/20"
+                              : "border-slate-200 opacity-70 hover:opacity-100"
+                          }`}
+                        >
+                          <img
+                            src={src}
+                            alt={`${post.petName || post.species} มุมที่ ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <div className="p-5 sm:p-7 space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
