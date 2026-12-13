@@ -95,11 +95,18 @@ async function geocodeThaiLocation(
   return null;
 }
 
-export function PosterBuilderClient() {
+export function PosterBuilderClient({
+  defaultSpecies = "แมว",
+  mode = "all",
+}: {
+  defaultSpecies?: "แมว" | "สุนัข" | "นก" | "อื่นๆ";
+  mode?: "all" | "cat";
+} = {}) {
+  const isCatMode = mode === "cat";
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [type, setType] = useState<"lost" | "found">("lost");
   const [petName, setPetName] = useState("");
-  const [species, setSpecies] = useState<"แมว" | "สุนัข" | "นก" | "อื่นๆ">("แมว");
+  const [species, setSpecies] = useState<"แมว" | "สุนัข" | "นก" | "อื่นๆ">(defaultSpecies);
   const [breed, setBreed] = useState("");
   const [color, setColor] = useState("");
   const [province, setProvince] = useState("กรุงเทพมหานคร");
@@ -434,12 +441,14 @@ export function PosterBuilderClient() {
             <Sparkles size={13} /> ฟรี 100% • ไม่ต้องสมัครสมาชิก • ไม่มีลายน้ำบังรูป
           </span>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#111827]">
-            สร้างโปสเตอร์หมาหาย แมวหาย อัตโนมัติ
+            {isCatMode
+              ? "สร้างโปสเตอร์แมวหาย ฟรี — ทำป้าย & ใบปลิวแมวหาย A4"
+              : "สร้างโปสเตอร์หมาหาย แมวหาย อัตโนมัติ"}
           </h1>
           <p className="text-sm text-slate-600 leading-relaxed">
-            กรอกข้อมูลน้องแล้วกดดาวน์โหลดเป็นรูปป้ายประกาศขนาดมาตรฐาน (1080×1350px)
-            รองรับทั้งรูปแนวตั้งและแนวนอน พร้อมเบอร์โทรและจุดที่หาย เหมาะสำหรับแชร์ Facebook,
-            LINE หรือสั่งปริ้นท์ติดเสาไฟได้ทันที
+            {isCatMode
+              ? "ทำป้ายและใบปลิวประกาศตามหาแมวหายฟรี ไม่ต้องล็อกอิน เลือกได้ทั้งขนาดแชร์ Facebook/LINE และใบปลิว A4 มีช่องฉีกเบอร์โทร 6 ช่อง พร้อม QR Code สแกนแจ้งเบาะแสและปักหมุดแผนที่ 77 จังหวัด"
+              : "กรอกข้อมูลน้องแล้วกดดาวน์โหลดเป็นรูปป้ายประกาศขนาดมาตรฐาน (1080×1350px) รองรับทั้งรูปแนวตั้งและแนวนอน พร้อมเบอร์โทรและจุดที่หาย เหมาะสำหรับแชร์ Facebook, LINE หรือสั่งปริ้นท์ติดเสาไฟได้ทันที"}
           </p>
         </section>
 
@@ -1131,13 +1140,25 @@ export function PosterBuilderClient() {
           {/* Direct Answer Block for Google AI Overview */}
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-3">
             <h2 className="text-base sm:text-lg font-extrabold text-[#111827]">
-              สร้างโปสเตอร์หมาหาย แมวหาย สัตว์เลี้ยงหาย ฟรีได้ที่ไหน?
+              {isCatMode
+                ? "สร้างโปสเตอร์แมวหาย ทำใบปลิวแมวหาย ฟรีได้ที่ไหน?"
+                : "สร้างโปสเตอร์หมาหาย แมวหาย สัตว์เลี้ยงหาย ฟรีได้ที่ไหน?"}
             </h2>
             <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-              สามารถสร้างโปสเตอร์หมาหาย แมวหาย และใบปลิวตามหาสัตว์เลี้ยงหายได้ฟรี 100% ที่{" "}
-              <strong>SmilePet Find (smilepet.site/find/poster)</strong> พัฒนาโดยคลินิกสมายล์เพ็ทรักษาสัตว์
-              ไม่ต้องสมัครสมาชิกหรือล็อกอิน รองรับทั้งขนาดโซเชียล 4:5 และใบปลิว A4 พร้อมช่องฉีกเบอร์โทร 6 ช่อง
-              มี QR Code สแกนแจ้งเบาะแสอัตโนมัติ และลงประกาศปักหมุดแผนที่ 77 จังหวัดได้ในคลิกเดียว
+              {isCatMode ? (
+                <>
+                  สามารถสร้างโปสเตอร์แมวหายและใบปลิวตามหาแมวหายได้ฟรี 100% ที่{" "}
+                  <strong>SmilePet Find (smilepet.site/find/poster/cat)</strong> พัฒนาโดยคลินิกสมายล์เพ็ทรักษาสัตว์
+                  ไม่ต้องสมัครสมาชิกหรือล็อกอิน รองรับรูปแมวแนวตั้งไม่ตัดหน้า เลือกทำใบปลิว A4 มีช่องฉีกเบอร์โทร 6 ช่องสำหรับติดรอบบ้านในรัศมี 50–100 เมตร พร้อม QR Code สแกนแจ้งเบาะแสและปักหมุดแผนที่ 77 จังหวัดทันที
+                </>
+              ) : (
+                <>
+                  สามารถสร้างโปสเตอร์หมาหาย แมวหาย และใบปลิวตามหาสัตว์เลี้ยงหายได้ฟรี 100% ที่{" "}
+                  <strong>SmilePet Find (smilepet.site/find/poster)</strong> พัฒนาโดยคลินิกสมายล์เพ็ทรักษาสัตว์
+                  ไม่ต้องสมัครสมาชิกหรือล็อกอิน รองรับทั้งขนาดโซเชียล 4:5 และใบปลิว A4 พร้อมช่องฉีกเบอร์โทร 6 ช่อง
+                  มี QR Code สแกนแจ้งเบาะแสอัตโนมัติ และลงประกาศปักหมุดแผนที่ 77 จังหวัดได้ในคลิกเดียว
+                </>
+              )}
             </p>
 
             {/* Structured HTML Table for AI Overview & Quick Comparison */}

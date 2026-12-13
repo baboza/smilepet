@@ -154,10 +154,10 @@ export default function LostCatGuidePage() {
                 แจ้งแมวหายทันที <ArrowRight size={14} />
               </Link>
               <Link
-                href="/find/poster"
+                href="/find/poster/cat"
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-bold"
               >
-                สร้างโปสเตอร์ฟรี
+                สร้างโปสเตอร์แมวหายฟรี
               </Link>
             </div>
           </div>
