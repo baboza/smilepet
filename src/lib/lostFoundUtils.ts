@@ -733,9 +733,9 @@ export async function generateLostFoundPoster(post: LostFoundPost): Promise<void
     wrapCanvasText(ctx, post.details, 76, divY + 38, W - 152, 36, 2);
   }
 
-  // 4. Giant High-Contrast Phone CTA Footer (1144..1312px)
-  const footerY = 1144;
-  const footerH = 164;
+  // 4. Giant High-Contrast Phone CTA Footer + QR Code (1144..1314px)
+  const footerY = 1142;
+  const footerH = 170;
   ctx.save();
   ctx.shadowColor = "rgba(15, 23, 42, 0.18)";
   ctx.shadowBlur = 24;
@@ -749,40 +749,68 @@ export async function generateLostFoundPoster(post: LostFoundPost): Promise<void
   // Vibrant Phone Circle Icon on left
   ctx.fillStyle = accentPrimary;
   ctx.beginPath();
-  ctx.arc(116, footerY + footerH / 2, 42, 0, Math.PI * 2);
+  ctx.arc(112, footerY + footerH / 2, 38, 0, Math.PI * 2);
   ctx.fill();
-  drawVectorPhone(ctx, 116, footerY + footerH / 2, 38, "#ffffff");
+  drawVectorPhone(ctx, 112, footerY + footerH / 2, 34, "#ffffff");
 
   // Contact Label & Giant Phone Number
   ctx.textAlign = "left";
   ctx.fillStyle = "#cbd5e1";
-  ctx.font = `600 24px ${FONT}`;
+  ctx.font = `600 22px ${FONT}`;
   ctx.fillText(
     `พบเห็นกรุณาโทรแจ้งทันที${post.contactName ? ` (${post.contactName})` : ""}`,
-    180,
-    footerY + 58
+    168,
+    footerY + 52
   );
 
   ctx.fillStyle = "#ffffff";
-  ctx.font = `800 58px ${FONT}`;
-  ctx.fillText(post.contactPhone, 180, footerY + 126);
+  ctx.font = `800 54px ${FONT}`;
+  ctx.fillText(post.contactPhone, 168, footerY + 114);
 
-  // Right-side Minimal Brand Badge
-  ctx.fillStyle = "rgba(255,255,255,0.08)";
-  ctx.beginPath();
-  ctx.roundRect(W - 332, footerY + 40, 260, 84, 20);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,0.14)";
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  ctx.textAlign = "center";
   ctx.fillStyle = "#34d399";
-  ctx.font = `800 24px ${FONT}`;
-  ctx.fillText("SmilePet Find", W - 202, footerY + 76);
+  ctx.font = `700 20px ${FONT}`;
+  ctx.fillText("SmilePet Find • smilepet.site/find", 168, footerY + 148);
+
+  // Right-side Scannable QR Code Card
+  const hasRealId = Boolean(post.id && !post.id.startsWith("poster-"));
+  const qrTargetUrl = hasRealId
+    ? `https://smilepet.site/find/${post.id}`
+    : "https://smilepet.site/find";
+
+  const qrBoxSize = 132;
+  const qrBoxX = W - 44 - 22 - qrBoxSize;
+  const qrBoxY = footerY + (footerH - qrBoxSize) / 2;
+
+  // Vertical subtle divider & scan label left of QR
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = `600 18px ${FONT}`;
+  ctx.fillText("สแกนดูพิกัด", qrBoxX - 16, footerY + 76);
   ctx.fillStyle = "#e2e8f0";
-  ctx.font = `600 20px ${FONT}`;
-  ctx.fillText("smilepet.site/find", W - 202, footerY + 107);
+  ctx.font = `700 20px ${FONT}`;
+  ctx.fillText("แจ้งเบาะแส", qrBoxX - 16, footerY + 104);
+
+  // White rounded QR frame
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.roundRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 18);
+  ctx.fill();
+
+  try {
+    const QRCode = await import("qrcode");
+    const qrDataUrl = await QRCode.toDataURL(qrTargetUrl, {
+      width: 240,
+      margin: 1,
+      errorCorrectionLevel: "M",
+      color: { dark: "#0f172a", light: "#ffffff" },
+    });
+    const qrImg = await loadImageForCanvas(qrDataUrl);
+    if (qrImg) {
+      ctx.drawImage(qrImg, qrBoxX + 8, qrBoxY + 8, qrBoxSize - 16, qrBoxSize - 16);
+    }
+  } catch (err) {
+    console.warn("QR generation skipped:", err);
+  }
 
   // Trigger PNG Download
   const dataUrl = canvas.toDataURL("image/png");

@@ -222,8 +222,15 @@ export function PosterBuilderClient() {
     setPublishedPostId(null);
     setCopiedLink(false);
     try {
+      // Publish first when enabled so the QR code on the poster links directly to the live post
+      let createdPostId: string | null = null;
+      if (publishToMap) {
+        createdPostId = await publishPostToMap();
+        if (createdPostId) setPublishedPostId(createdPostId);
+      }
+
       const mockPost: LostFoundPost = {
-        id: `poster-${Date.now()}`,
+        id: createdPostId || `poster-${Date.now()}`,
         type,
         status: "active",
         petName: petName.trim() || (type === "lost" ? `${species}หาย` : `พบ${species}หลง`),
@@ -243,15 +250,9 @@ export function PosterBuilderClient() {
         createdAt: new Date().toISOString(),
       };
 
-      // Download poster & track analytics
+      // Download poster (with scannable QR code) & track analytics
       await generateLostFoundPoster(mockPost);
       recordPosterDownload().catch(() => null);
-
-      // Optional 1-click publish directly to the 77-province map
-      if (publishToMap) {
-        const newId = await publishPostToMap();
-        if (newId) setPublishedPostId(newId);
-      }
 
       setShowSuccessModal(true);
     } catch (err) {
