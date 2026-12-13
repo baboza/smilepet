@@ -301,10 +301,21 @@ export async function compressImageFile(
 const loadImageForCanvas = (src: string): Promise<HTMLImageElement | null> => {
   return new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = "anonymous";
+    let finalSrc = src;
+
+    // Route Firebase Storage images through same-origin proxy to avoid CORS canvas blocking
+    if (
+      src.startsWith("https://firebasestorage.googleapis.com/") ||
+      src.startsWith("https://storage.googleapis.com/")
+    ) {
+      finalSrc = `/api/image-proxy?url=${encodeURIComponent(src)}`;
+    } else if (!src.startsWith("data:") && !src.startsWith("blob:") && !src.startsWith("/")) {
+      img.crossOrigin = "anonymous";
+    }
+
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
-    img.src = src;
+    img.src = finalSrc;
   });
 };
 
@@ -578,14 +589,6 @@ export async function generateLostFoundPoster(post: LostFoundPost): Promise<void
         drawH
       );
 
-      // Sleek bottom vignette overlay for crisp Pet Name & Province typography
-      const vignette = ctx.createLinearGradient(0, photoY + photoH - 180, 0, photoY + photoH);
-      vignette.addColorStop(0, "rgba(15, 23, 42, 0)");
-      vignette.addColorStop(0.5, "rgba(15, 23, 42, 0.58)");
-      vignette.addColorStop(1, "rgba(15, 23, 42, 0.88)");
-      ctx.fillStyle = vignette;
-      ctx.fillRect(photoX, photoY + photoH - 180, photoW, 180);
-
       ctx.restore();
     }
   } else {
@@ -594,6 +597,19 @@ export async function generateLostFoundPoster(post: LostFoundPost): Promise<void
     ctx.textAlign = "center";
     ctx.fillText("ยังไม่ได้แนบรูปภาพ", W / 2, photoY + photoH / 2);
   }
+
+  // Always draw sleek bottom vignette overlay inside photo frame so white Pet Name is always legible
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(photoX, photoY, photoW, photoH, 26);
+  ctx.clip();
+  const vignette = ctx.createLinearGradient(0, photoY + photoH - 180, 0, photoY + photoH);
+  vignette.addColorStop(0, "rgba(15, 23, 42, 0)");
+  vignette.addColorStop(0.5, "rgba(15, 23, 42, 0.58)");
+  vignette.addColorStop(1, "rgba(15, 23, 42, 0.88)");
+  ctx.fillStyle = vignette;
+  ctx.fillRect(photoX, photoY + photoH - 180, photoW, 180);
+  ctx.restore();
 
   // Top-left Province pill on Photo
   const provText = `จ.${post.province || "มหาสารคาม"}`;
