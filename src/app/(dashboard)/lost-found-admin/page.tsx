@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   collection,
@@ -47,7 +48,57 @@ import {
   UserCheck,
   Mail,
   FileText,
+  Navigation,
+  Map as MapIcon,
 } from "lucide-react";
+
+const LostFoundMap = dynamic(() => import("@/components/lost-found/LostFoundMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-52 rounded-xl bg-slate-100 animate-pulse flex items-center justify-center text-xs text-slate-400">
+      กำลังโหลดแผนที่...
+    </div>
+  ),
+});
+
+async function geocodeAdminLocation(
+  locationText: string,
+  areaText: string,
+  provinceName: string
+): Promise<{ lat: number; lng: number } | null> {
+  const fullLoc = [locationText.trim(), areaText.trim()].filter(Boolean).join(" ");
+  const queries = [
+    fullLoc ? `${fullLoc} ${provinceName} ประเทศไทย` : null,
+    `${provinceName} ประเทศไทย`,
+  ].filter(Boolean) as string[];
+
+  for (const q of queries) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=th&q=${encodeURIComponent(q)}`,
+        { signal: controller.signal, headers: { "Accept-Language": "th" } }
+      );
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        const parsedLat = Number(data[0].lat);
+        const parsedLng = Number(data[0].lon);
+        if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng)) {
+          return {
+            lat: Number(parsedLat.toFixed(6)),
+            lng: Number(parsedLng.toFixed(6)),
+          };
+        }
+      }
+    } catch {
+      // Fallback to next query
+    }
+  }
+  return null;
+}
 
 import { db } from "@/lib/firebase/config";
 import { uploadImage } from "@/lib/firebase/storage";
@@ -170,6 +221,14 @@ export default function LostFoundAdminPage() {
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
+  const [lat, setLat] = useState<number | null>(null);
+  const [lng, setLng] = useState<number | null>(null);
+  const [showMapPicker, setShowMapPicker] = useState(false);
+  const [mapSearchQuery, setMapSearchQuery] = useState("");
+  const [searchingMap, setSearchingMap] = useState(false);
+  const [mapSearchResults, setMapSearchResults] = useState<
+    { displayName: string; lat: number; lng: number }[]
+  >([]);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState("");
 
@@ -412,6 +471,11 @@ export default function LostFoundAdminPage() {
     setContactName("");
     setContactPhone("");
     setSourceUrl("");
+    setLat(null);
+    setLng(null);
+    setShowMapPicker(false);
+    setMapSearchQuery("");
+    setMapSearchResults([]);
     setPhotoFile(null);
     setPhotoPreview("");
     setFormOpen(true);
@@ -434,9 +498,50 @@ export default function LostFoundAdminPage() {
     setContactName(post.contactName || "");
     setContactPhone(post.contactPhone === "ติดต่อผ่านโพสต์ต้นทาง" ? "" : post.contactPhone || "");
     setSourceUrl(post.sourceUrl || "");
+    setLat(typeof post.lat === "number" ? post.lat : null);
+    setLng(typeof post.lng === "number" ? post.lng : null);
+    setShowMapPicker(false);
+    setMapSearchQuery("");
+    setMapSearchResults([]);
     setPhotoFile(null);
     setPhotoPreview(post.imageUrl || "");
     setFormOpen(true);
+  };
+
+  const handleSearchMapPlace = async () => {
+    const q = mapSearchQuery.trim() || [location.trim(), area.trim(), province].filter(Boolean).join(" ");
+    if (!q) return;
+    setSearchingMap(true);
+    setMapSearchResults([]);
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=th&q=${encodeURIComponent(q)}`,
+        { headers: { "Accept-Language": "th" } }
+      );
+      if (!res.ok) throw new Error("search failed");
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        const mapped = data
+          .map((item: any) => ({
+            displayName: String(item.display_name || ""),
+            lat: Number(Number(item.lat).toFixed(6)),
+            lng: Number(Number(item.lon).toFixed(6)),
+          }))
+          .filter((r: any) => Number.isFinite(r.lat) && Number.isFinite(r.lng));
+        setMapSearchResults(mapped);
+        if (mapped[0]) {
+          setLat(mapped[0].lat);
+          setLng(mapped[0].lng);
+          setShowMapPicker(true);
+        }
+      } else {
+        alert("ไม่พบสถานที่นี้ ลองพิมพ์ชื่อสั้นลงหรือระบุชื่อถนน/จังหวัดเพิ่มครับ");
+      }
+    } catch {
+      alert("ค้นหาพิกัดไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+    } finally {
+      setSearchingMap(false);
+    }
   };
 
   const handleSaveForm = async (e: React.FormEvent) => {
@@ -455,6 +560,15 @@ export default function LostFoundAdminPage() {
       const nowIso = new Date().toISOString();
       const cleanSourceUrl = sourceUrl.trim();
       const cleanPhone = contactPhone.trim();
+      let finalLat = lat;
+      let finalLng = lng;
+      if (finalLat === null || finalLng === null) {
+        const geo = await geocodeAdminLocation(location, area, province);
+        if (geo) {
+          finalLat = geo.lat;
+          finalLng = geo.lng;
+        }
+      }
       const payload = {
         type: postType,
         petName: petName.trim(),
@@ -465,6 +579,8 @@ export default function LostFoundAdminPage() {
         province,
         area: area.trim(),
         location: location.trim(),
+        lat: finalLat,
+        lng: finalLng,
         eventDate,
         details: details.trim(),
         reward: postType === "lost" ? reward.trim() : "",
@@ -500,6 +616,7 @@ export default function LostFoundAdminPage() {
           ...old,
         ]);
       }
+      await fetch("/api/lost-found?fresh=1").catch(() => null);
       setFormOpen(false);
     } catch (err) {
       console.error("Save lost-found admin error:", err);
@@ -1536,6 +1653,121 @@ export default function LostFoundAdminPage() {
                   className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50"
                 />
               </div>
+            </div>
+
+            {/* Map Pin Picker (with Auto-Geocode fallback) */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowMapPicker((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                      showMapPicker
+                        ? "bg-slate-900 text-white border-slate-900"
+                        : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
+                    }`}
+                  >
+                    <MapIcon size={13} />
+                    {showMapPicker ? "ซ่อนแผนที่" : "จิ้มปักหมุดบนแผนที่"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!navigator.geolocation) return;
+                      navigator.geolocation.getCurrentPosition((pos) => {
+                        setLat(Number(pos.coords.latitude.toFixed(6)));
+                        setLng(Number(pos.coords.longitude.toFixed(6)));
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-mint-50 text-mint-700 border border-mint-200"
+                  >
+                    <Navigation size={13} /> พิกัด GPS
+                  </button>
+                  {lat !== null && lng !== null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLat(null);
+                        setLng(null);
+                      }}
+                      className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 px-1"
+                    >
+                      ล้างหมุด
+                    </button>
+                  )}
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  {lat !== null && lng !== null
+                    ? `พิกัด: ${lat.toFixed(4)}, ${lng.toFixed(4)}`
+                    : "ถ้าไม่จิ้ม ระบบแปลงพิกัดจากสถานที่+จังหวัดให้อัตโนมัติ"}
+                </span>
+              </div>
+              {showMapPicker && (
+                <div className="space-y-2 pt-1">
+                  <div className="flex gap-1.5">
+                    <div className="relative flex-1">
+                      <Search
+                        size={13}
+                        className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                      />
+                      <input
+                        type="text"
+                        value={mapSearchQuery}
+                        onChange={(e) => setMapSearchQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleSearchMapPlace();
+                          }
+                        }}
+                        placeholder="พิมพ์ชื่อสถานที่เพื่อค้นหาหมุด เช่น BTS กรุงธนบุรี, ตลาดต้นสน..."
+                        className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-mint-500"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSearchMapPlace}
+                      disabled={searchingMap}
+                      className="px-3 py-1.5 rounded-lg bg-mint-600 hover:bg-mint-700 text-white text-xs font-bold shrink-0 disabled:opacity-50"
+                    >
+                      {searchingMap ? "กำลังหา..." : "ค้นหาหมุด"}
+                    </button>
+                  </div>
+
+                  {mapSearchResults.length > 1 && (
+                    <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-28 overflow-y-auto">
+                      {mapSearchResults.map((r, idx) => (
+                        <button
+                          key={`${r.lat}-${r.lng}-${idx}`}
+                          type="button"
+                          onClick={() => {
+                            setLat(r.lat);
+                            setLng(r.lng);
+                            setMapSearchResults([]);
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 text-[11px] text-slate-700 hover:bg-mint-50 truncate block"
+                        >
+                          {r.displayName}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="rounded-xl overflow-hidden border border-slate-200 bg-white">
+                    <LostFoundMap
+                      mode="picker"
+                      lat={lat}
+                      lng={lng}
+                      onPick={(pickedLat, pickedLng) => {
+                        setLat(Number(pickedLat.toFixed(6)));
+                        setLng(Number(pickedLng.toFixed(6)));
+                      }}
+                      heightClass="h-52"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
