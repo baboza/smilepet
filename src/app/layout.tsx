@@ -32,7 +32,7 @@ export const metadata: Metadata = {
     "สัตวแพทย์นอกสถานที่ มหาสารคาม",
   ],
   alternates: {
-    canonical: "https://smilepet.site",
+    canonical: "./",
   },
   verification: {
     google: "RTkg2aNYHHVvFsUW18iATjlbxCmi-y3WQknt6sBfcmI",
@@ -43,7 +43,22 @@ export const metadata: Metadata = {
     siteName: "คลินิกสมายล์เพ็ทรักษาสัตว์ มหาสารคาม",
     title: "คลินิกสมายล์เพ็ทรักษาสัตว์ มหาสารคาม | SmilePet Clinic",
     description:
-      "บริการตรวจรักษาสุนัข-แมว วัคซีน ตรวจเลือด อาบน้ำตัดขน และฝากเลี้ยงแมวครบวงจรในจังหวัดมหาสารคาม",
+      "บริการตรวจรักษาสุนัข-แมว วัคซีน ตรวจเลือด อาบน้ำตัดขน ฝากเลี้ยงแมว และศูนย์แจ้งหมาหาย-แมวหาย SmilePet Find ฟรี 77 จังหวัด",
+    images: [
+      {
+        url: "https://smilepet.site/og-find.png",
+        width: 1200,
+        height: 630,
+        alt: "คลินิกสมายล์เพ็ทรักษาสัตว์ มหาสารคาม & SmilePet Find",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "คลินิกสมายล์เพ็ทรักษาสัตว์ มหาสารคาม | SmilePet Clinic",
+    description:
+      "บริการตรวจรักษาสุนัข-แมว วัคซีน ตรวจเลือด อาบน้ำตัดขน ฝากเลี้ยงแมว และศูนย์แจ้งหมาหาย-แมวหาย SmilePet Find ฟรี 77 จังหวัด",
+    images: ["https://smilepet.site/og-find.png"],
   },
   manifest: "/manifest.json",
   icons: {

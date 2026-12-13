@@ -43,4 +43,5 @@
 - [เลือกจังหวัดแจ้งสัตว์หายครบ 77 จังหวัด](https://smilepet.site/find/province)
 - [คู่มือ: แมวหายทำยังไง? 7 วิธีตามหาแมวหายให้เจอไวใน 24 ชั่วโมง](https://smilepet.site/find/guide/lost-cat)
 - [คู่มือ: หมาหายทำยังไง? 6 ขั้นตอนตามหาสุนัขหาย](https://smilepet.site/find/guide/lost-dog)
+- [คู่มือ: พบหมาหลง แมวหลง ทำไงดี? 5 ขั้นตอนช่วยน้องตามหาเจ้าของ](https://smilepet.site/find/guide/found-pet)
 - [ทำเนียบฮีโร่คนรักสัตว์ (Pet Hero)](https://smilepet.site/find/heroes)

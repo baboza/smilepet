@@ -433,6 +433,12 @@ export default function PublicHomePage() {
               >
                 <AlertCircle size={14} /> ลงประกาศฟรี
               </Link>
+              <Link
+                href="/find/poster"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-mint-50 hover:bg-mint-100 text-mint-800 border border-mint-200 font-bold text-xs transition-colors"
+              >
+                <ImageIcon size={14} /> สร้างโปสเตอร์ฟรี
+              </Link>
               <button
                 type="button"
                 onClick={handleHomeNearMe}
@@ -554,15 +560,18 @@ export default function PublicHomePage() {
                   <p className="text-[11px] text-slate-500">ครอบคลุม 77 จังหวัดทั่วไทย</p>
                 </div>
               </div>
-              <div className="flex items-center gap-3 bg-white rounded-2xl p-4 border border-slate-200/80">
-                <span className="w-9 h-9 rounded-xl bg-slate-100 text-slate-800 flex items-center justify-center shrink-0">
+              <Link
+                href="/find/poster"
+                className="flex items-center gap-3 bg-white hover:bg-mint-50/40 rounded-2xl p-4 border border-slate-200/80 hover:border-mint-300 transition-colors"
+              >
+                <span className="w-9 h-9 rounded-xl bg-mint-50 text-mint-700 flex items-center justify-center shrink-0">
                   <ImageIcon size={16} />
                 </span>
                 <div>
                   <p className="font-bold text-slate-900">สร้างรูป Poster แชร์ทันที</p>
-                  <p className="text-[11px] text-slate-500">พร้อมเบอร์โทรส่งเข้า FB / LINE</p>
+                  <p className="text-[11px] text-slate-500">ฟรี ไม่ต้องล็อกอิน ส่งเข้า FB / LINE</p>
                 </div>
-              </div>
+              </Link>
               <div className="flex items-center gap-3 bg-white rounded-2xl p-4 border border-slate-200/80">
                 <span className="w-9 h-9 rounded-xl bg-slate-100 text-slate-800 flex items-center justify-center shrink-0">
                   <Bell size={16} />

@@ -48,6 +48,7 @@ import {
   User,
   SlidersHorizontal,
   Home,
+  Image as ImageIcon,
 } from "lucide-react";
 
 const LostFoundMap = dynamic(() => import("@/components/lost-found/LostFoundMap"), {
@@ -366,6 +367,14 @@ export function FindFeedClient({ initialPosts }: { initialPosts: LostFoundPost[]
               className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white transition-all"
             >
               <Plus size={14} /> ลงประกาศ
+            </Link>
+            <Link
+              href="/find/poster"
+              title="สร้างโปสเตอร์หมาหาย-แมวหาย ฟรี"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-full text-xs font-bold bg-mint-50 hover:bg-mint-100 text-mint-800 border border-mint-200 transition-all"
+            >
+              <ImageIcon size={15} />
+              <span className="hidden sm:inline">สร้างโปสเตอร์</span>
             </Link>
             <Link
               href="/find/heroes"

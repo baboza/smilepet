@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "SmilePet Find | แจ้งหมาหาย แมวหาย พบสัตว์หลง ทั่วไทย 77 จังหวัด",
+  title: {
+    default: "SmilePet Find | แจ้งหมาหาย แมวหาย พบสัตว์หลง ทั่วไทย 77 จังหวัด",
+    template: "%s | SmilePet Find",
+  },
   description:
     "SmilePet Find ศูนย์แจ้งหมาหาย แมวหาย ประกาศตามหาสัตว์เลี้ยงหาย พบสัตว์หลงทาง ฟรี 77 จังหวัดทั่วประเทศ ปักหมุดแผนที่จุดหายล่าสุด สร้างรูปโปสเตอร์แชร์ Facebook/LINE และแจ้งเบาะแสได้ทันที ใช้งานง่ายบนมือถือ",
   keywords: [

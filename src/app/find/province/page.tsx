@@ -4,7 +4,9 @@ import { ArrowLeft, MapPin, Plus } from "lucide-react";
 import { THAI_PROVINCES } from "@/lib/thaiProvinces";
 
 export const metadata: Metadata = {
-  title: "แจ้งหมาหาย แมวหาย 77 จังหวัดทั่วไทย | เลือกจังหวัด — SmilePet Find",
+  title: {
+    absolute: "แจ้งหมาหาย แมวหาย 77 จังหวัดทั่วไทย | เลือกจังหวัด — SmilePet Find",
+  },
   description:
     "รวมศูนย์แจ้งหมาหาย แมวหาย และพบสัตว์เลี้ยงพลัดหลงครบทั้ง 77 จังหวัดทั่วประเทศไทย แบ่งตามภูมิภาค ลงประกาศฟรี ปักหมุดแผนที่ และสร้างโปสเตอร์แชร์ได้ทันที",
   keywords: [
@@ -16,6 +18,29 @@ export const metadata: Metadata = {
   ],
   alternates: {
     canonical: "https://smilepet.site/find/province",
+  },
+  openGraph: {
+    type: "website",
+    locale: "th_TH",
+    url: "https://smilepet.site/find/province",
+    title: "แจ้งหมาหาย แมวหาย 77 จังหวัดทั่วไทย | SmilePet Find",
+    description:
+      "เลือกจังหวัดเพื่อดูประกาศหมาหาย แมวหาย และพบสัตว์หลงทางทั่วไทย 77 จังหวัด ฟรี",
+    images: [
+      {
+        url: "https://smilepet.site/og-find.png",
+        width: 1200,
+        height: 630,
+        alt: "SmilePet Find — แจ้งหมาหาย แมวหาย 77 จังหวัดทั่วไทย",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "แจ้งหมาหาย แมวหาย 77 จังหวัดทั่วไทย | SmilePet Find",
+    description:
+      "เลือกจังหวัดเพื่อดูประกาศหมาหาย แมวหาย และพบสัตว์หลงทางทั่วไทย 77 จังหวัด ฟรี",
+    images: ["https://smilepet.site/og-find.png"],
   },
 };
 

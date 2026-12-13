@@ -26,7 +26,7 @@ export async function generateMetadata({
   const url = `https://smilepet.site/find/province/${encodeURIComponent(province)}`;
 
   return {
-    title,
+    title: { absolute: title },
     description,
     keywords: [
       `หมาหาย ${province}`,
@@ -45,6 +45,20 @@ export async function generateMetadata({
       url,
       title,
       description,
+      images: [
+        {
+          url: "https://smilepet.site/og-find.png",
+          width: 1200,
+          height: 630,
+          alt: title,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: ["https://smilepet.site/og-find.png"],
     },
   };
 }
