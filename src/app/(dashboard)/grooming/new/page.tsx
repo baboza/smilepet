@@ -56,7 +56,12 @@ function GroomingFormContent() {
     resolver: zodResolver(groomingSchema),
     defaultValues: {
       petId: initialPetId,
-      bookingDate: new Date().toISOString().split("T")[0],
+      bookingDate: new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Bangkok",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date()),
       status: "รอดำเนินการ",
     }
   });

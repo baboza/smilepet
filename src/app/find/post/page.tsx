@@ -27,6 +27,7 @@ import {
   Phone,
   Sparkles,
   Upload,
+  X,
 } from "lucide-react";
 
 import { auth, db } from "@/lib/firebase/config";
@@ -81,8 +82,8 @@ function FindPostFormContent() {
   const [reward, setReward] = useState("");
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("");
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
-  const [photoPreview, setPhotoPreview] = useState("");
+  const [photos, setPhotos] = useState<{ file?: File; url: string }[]>([]);
+  const [primaryPhotoIdx, setPrimaryPhotoIdx] = useState(0);
   const [linkedPetId, setLinkedPetId] = useState("");
   const [matches, setMatches] = useState<MatchedLostFoundPost[]>([]);
 
@@ -121,7 +122,11 @@ function FindPostFormContent() {
             setReward(d.reward || "");
             setContactName(d.contactName || "");
             setContactPhone(d.contactPhone || "");
-            setPhotoPreview(d.imageUrl || "");
+            const existingPhotos = Array.from(
+              new Set([d.imageUrl, ...(d.imageUrls || [])].filter(Boolean))
+            );
+            setPhotos(existingPhotos.map((url) => ({ url })));
+            setPrimaryPhotoIdx(0);
             setLinkedPetId((d as any).linkedPetId || "");
           }
         } else if (paramPetId) {
@@ -138,7 +143,10 @@ function FindPostFormContent() {
             setBreed(pData.breed || "");
             setColor(pData.color || "");
             setGender(pData.gender || "ไม่ทราบ");
-            setPhotoPreview(pData.imageUrl || "");
+            if (pData.imageUrl) {
+              setPhotos([{ url: pData.imageUrl }]);
+              setPrimaryPhotoIdx(0);
+            }
             setLinkedPetId(paramPetId);
             if (pData.ownerId) {
               const ownerSnap = await getDoc(doc(db, "owners", pData.ownerId));
@@ -206,14 +214,29 @@ function FindPostFormContent() {
         }
       }
 
-      let finalImageUrl = photoPreview && !photoFile ? photoPreview : "";
-      if (photoFile) {
-        const compressed = await compressImageFile(photoFile, 960, 0.78);
-        finalImageUrl = await uploadImage(
-          compressed,
-          `lost_found/${Date.now()}_${compressed.name}`
-        );
+      // Reorder so primary photo is first in imageUrls
+      const orderedPhotos =
+        photos.length > 0
+          ? [
+              photos[primaryPhotoIdx] || photos[0],
+              ...photos.filter((_, i) => i !== (photos[primaryPhotoIdx] ? primaryPhotoIdx : 0)),
+            ]
+          : [];
+
+      const uploadedUrls: string[] = [];
+      for (const item of orderedPhotos) {
+        if (item.file) {
+          const compressed = await compressImageFile(item.file, 960, 0.78);
+          const url = await uploadImage(
+            compressed,
+            `lost_found/${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${compressed.name}`
+          );
+          uploadedUrls.push(url);
+        } else if (item.url) {
+          uploadedUrls.push(item.url);
+        }
       }
+      const finalImageUrl = uploadedUrls[0] || "";
 
       const nowIso = new Date().toISOString();
       const payload = {
@@ -234,6 +257,7 @@ function FindPostFormContent() {
         contactName: contactName.trim() || "ผู้แจ้ง",
         contactPhone: contactPhone.trim(),
         imageUrl: finalImageUrl,
+        imageUrls: uploadedUrls,
         linkedPetId: linkedPetId || "",
         updatedAt: nowIso,
       };
@@ -416,41 +440,130 @@ function FindPostFormContent() {
               </button>
             </div>
 
-            {/* Big IG-Style Photo Upload */}
+            {/* Multi-Photo Upload (Up to 3 Photos) */}
             <div className="bg-white rounded-2xl border border-slate-200/80 p-4 space-y-2.5">
-              <label className="block text-xs font-bold text-slate-700">รูปภาพน้อง</label>
-              <label className="block w-full rounded-2xl border border-dashed border-slate-300 hover:border-mint-500 bg-slate-50 overflow-hidden cursor-pointer transition">
-                {photoPreview ? (
-                  <div className="relative aspect-[4/3] bg-slate-100 flex items-center justify-center">
-                    <img
-                      src={photoPreview}
-                      alt="preview"
-                      className="w-full h-full object-contain"
-                    />
-                    <span className="absolute bottom-3 right-3 px-3 py-1.5 rounded-full bg-slate-900/80 text-white text-[11px] font-bold">
-                      เปลี่ยนรูป
-                    </span>
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-bold text-slate-700">
+                  รูปภาพน้อง (ใส่ได้สูงสุด 3 รูป • รูปหลักแสดงบนการ์ด &amp; โปสเตอร์)
+                </label>
+                <span className="text-[11px] font-semibold text-slate-400">
+                  {photos.length}/3 รูป
+                </span>
+              </div>
+
+              {photos.length > 0 ? (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {photos.map((p, idx) => {
+                      const isPrimary = idx === primaryPhotoIdx;
+                      return (
+                        <div
+                          key={`${p.url}-${idx}`}
+                          className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all ${
+                            isPrimary
+                              ? "border-mint-600 ring-2 ring-mint-500/20"
+                              : "border-slate-200 hover:border-slate-300"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setPrimaryPhotoIdx(idx)}
+                            className="w-full h-full block"
+                            title="ตั้งเป็นรูปหลัก"
+                          >
+                            <img
+                              src={p.url}
+                              alt={`รูปน้อง ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                          {isPrimary ? (
+                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-mint-600 text-white text-[9px] font-bold">
+                              รูปหลัก
+                            </span>
+                          ) : (
+                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-slate-900/70 text-white text-[9px] font-semibold">
+                              รูป #{idx + 1}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPhotos((prev) => {
+                                const next = prev.filter((_, i) => i !== idx);
+                                if (primaryPhotoIdx >= next.length) {
+                                  setPrimaryPhotoIdx(Math.max(0, next.length - 1));
+                                }
+                                return next;
+                              });
+                            }}
+                            aria-label="ลบรูปนี้"
+                            className="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/75 hover:bg-rose-600 text-white flex items-center justify-center transition-colors"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      );
+                    })}
+
+                    {photos.length < 3 && (
+                      <label className="aspect-square rounded-xl border-2 border-dashed border-slate-200 hover:border-mint-400 bg-slate-50/70 hover:bg-mint-50/40 flex flex-col items-center justify-center gap-1 text-slate-500 cursor-pointer transition-colors">
+                        <Upload size={18} className="text-mint-600" />
+                        <span className="text-[11px] font-bold">เพิ่มรูป</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          className="hidden"
+                          onChange={(e) => {
+                            const files = Array.from(e.target.files || []);
+                            const remaining = Math.max(0, 3 - photos.length);
+                            const toAdd = files.slice(0, remaining).map((file) => ({
+                              file,
+                              url: URL.createObjectURL(file),
+                            }));
+                            if (toAdd.length > 0) {
+                              setPhotos((prev) => [...prev, ...toAdd].slice(0, 3));
+                            }
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                    )}
                   </div>
-                ) : (
+                  <p className="text-[11px] text-slate-500">
+                    * แตะที่รูปเพื่อตั้งเป็น <strong>รูปหลัก</strong> (รูปที่เหลือจะแสดงในหน้าประกาศให้คนดูหลายมุม)
+                  </p>
+                </div>
+              ) : (
+                <label className="block w-full rounded-2xl border border-dashed border-slate-300 hover:border-mint-500 bg-slate-50 overflow-hidden cursor-pointer transition">
                   <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-500">
                     <Upload size={26} className="text-mint-600" />
-                    <p className="text-xs font-bold text-slate-700">แตะเพื่อเลือกรูปภาพน้อง</p>
-                    <p className="text-[11px] text-slate-400">ระบบย่อขนาดให้อัตโนมัติ รองรับทั้งแนวตั้งและแนวนอน</p>
+                    <p className="text-xs font-bold text-slate-700">
+                      แตะเพื่อเลือกรูปภาพน้อง (สูงสุด 3 รูป)
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      ระบบย่อขนาดให้อัตโนมัติ รองรับทั้งแนวตั้งและแนวนอน
+                    </p>
                   </div>
-                )}
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) {
-                      setPhotoFile(f);
-                      setPhotoPreview(URL.createObjectURL(f));
-                    }
-                  }}
-                />
-              </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files || []).slice(0, 3);
+                      if (files.length > 0) {
+                        setPhotos(
+                          files.map((file) => ({ file, url: URL.createObjectURL(file) }))
+                        );
+                        setPrimaryPhotoIdx(0);
+                      }
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              )}
             </div>
 
             {/* Pet Info */}
@@ -479,6 +592,18 @@ function FindPostFormContent() {
                     <option value="สุนัข">สุนัข</option>
                     <option value="นก">นก</option>
                     <option value="อื่นๆ">สัตว์อื่นๆ</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">เพศ</label>
+                  <select
+                    value={gender}
+                    onChange={(e) => setGender(e.target.value)}
+                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm sm:text-xs bg-slate-50 focus:bg-white focus:border-slate-400 outline-none"
+                  >
+                    <option value="ไม่ทราบ">ไม่ทราบ / ไม่ระบุ</option>
+                    <option value="ผู้">เพศผู้</option>
+                    <option value="เมีย">เพศเมีย</option>
                   </select>
                 </div>
                 <div>

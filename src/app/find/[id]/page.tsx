@@ -305,10 +305,10 @@ export default function LostFoundPostDetailPage({
                   <span
                     className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-extrabold ${
                       post.status === "reunited"
-                        ? "bg-mint-100 text-mint-700"
+                        ? "bg-emerald-100 text-emerald-700"
                         : post.type === "lost"
                           ? "bg-rose-100 text-rose-700"
-                          : "bg-emerald-100 text-emerald-700"
+                          : "bg-sky-100 text-sky-700"
                     }`}
                   >
                     {post.status === "reunited" ? (

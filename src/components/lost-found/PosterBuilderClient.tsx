@@ -109,6 +109,7 @@ export function PosterBuilderClient({
   const [species, setSpecies] = useState<"แมว" | "สุนัข" | "นก" | "อื่นๆ">(defaultSpecies);
   const [breed, setBreed] = useState("");
   const [color, setColor] = useState("");
+  const [gender, setGender] = useState<"ไม่ทราบ" | "ผู้" | "เมีย">("ไม่ทราบ");
   const [province, setProvince] = useState("กรุงเทพมหานคร");
   const [location, setLocation] = useState("");
   const [eventDate, setEventDate] = useState(
@@ -258,7 +259,7 @@ export function PosterBuilderClient({
         species,
         breed: breed.trim(),
         color: color.trim(),
-        gender: "ไม่ทราบ",
+        gender,
         province,
         area: "",
         location: location.trim(),
@@ -311,7 +312,7 @@ export function PosterBuilderClient({
         species,
         breed: breed.trim(),
         color: color.trim(),
-        gender: "ไม่ระบุ",
+        gender,
         province,
         area: "",
         location: location.trim(),
@@ -690,7 +691,7 @@ export function PosterBuilderClient({
             </div>
 
             {/* Pet Info */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   ชื่อน้อง
@@ -702,6 +703,20 @@ export function PosterBuilderClient({
                   placeholder="เช่น ถุงทอง, มะลิ"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-mint-500"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  เพศ
+                </label>
+                <select
+                  value={gender}
+                  onChange={(e) => setGender(e.target.value as any)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:border-mint-500"
+                >
+                  <option value="ไม่ทราบ">ไม่ทราบ / ไม่ระบุ</option>
+                  <option value="ผู้">เพศผู้</option>
+                  <option value="เมีย">เพศเมีย</option>
+                </select>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1044,6 +1059,7 @@ export function PosterBuilderClient({
                       [
                         breed.trim() && `พันธุ์${breed.trim()}`,
                         color.trim() && `สี${color.trim()}`,
+                        gender !== "ไม่ทราบ" && `เพศ${gender}`,
                         `วันที่${isLost ? "หาย" : "พบ"} ${formatThaiDate(eventDate)}`,
                       ]
                         .filter(Boolean)

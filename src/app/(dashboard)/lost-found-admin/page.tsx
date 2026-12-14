@@ -229,8 +229,8 @@ export default function LostFoundAdminPage() {
   const [mapSearchResults, setMapSearchResults] = useState<
     { displayName: string; lat: number; lng: number }[]
   >([]);
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
-  const [photoPreview, setPhotoPreview] = useState("");
+  const [photos, setPhotos] = useState<{ file?: File; url: string }[]>([]);
+  const [primaryPhotoIdx, setPrimaryPhotoIdx] = useState(0);
 
   // Stats
   const stats = useMemo(() => {
@@ -465,7 +465,14 @@ export default function LostFoundAdminPage() {
     setProvince("มหาสารคาม");
     setArea("");
     setLocation("");
-    setEventDate(new Date().toISOString().split("T")[0]);
+    setEventDate(
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Bangkok",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date())
+    );
     setDetails("");
     setReward("");
     setContactName("");
@@ -476,8 +483,8 @@ export default function LostFoundAdminPage() {
     setShowMapPicker(false);
     setMapSearchQuery("");
     setMapSearchResults([]);
-    setPhotoFile(null);
-    setPhotoPreview("");
+    setPhotos([]);
+    setPrimaryPhotoIdx(0);
     setFormOpen(true);
   };
 
@@ -503,8 +510,11 @@ export default function LostFoundAdminPage() {
     setShowMapPicker(false);
     setMapSearchQuery("");
     setMapSearchResults([]);
-    setPhotoFile(null);
-    setPhotoPreview(post.imageUrl || "");
+    const existingPhotos = Array.from(
+      new Set([post.imageUrl, ...(post.imageUrls || [])].filter(Boolean))
+    );
+    setPhotos(existingPhotos.map((url) => ({ url })));
+    setPrimaryPhotoIdx(0);
     setFormOpen(true);
   };
 
@@ -552,11 +562,28 @@ export default function LostFoundAdminPage() {
     }
     setIsSaving(true);
     try {
-      let imageUrl = photoPreview || "";
-      if (photoFile) {
-        const compressed = await compressImageFile(photoFile, 960, 0.78);
-        imageUrl = await uploadImage(compressed, `lost_found/${Date.now()}_${compressed.name}`);
+      const orderedPhotos =
+        photos.length > 0
+          ? [
+              photos[primaryPhotoIdx] || photos[0],
+              ...photos.filter((_, i) => i !== (photos[primaryPhotoIdx] ? primaryPhotoIdx : 0)),
+            ]
+          : [];
+
+      const uploadedUrls: string[] = [];
+      for (const item of orderedPhotos) {
+        if (item.file) {
+          const compressed = await compressImageFile(item.file, 960, 0.78);
+          const url = await uploadImage(
+            compressed,
+            `lost_found/${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${compressed.name}`
+          );
+          uploadedUrls.push(url);
+        } else if (item.url) {
+          uploadedUrls.push(item.url);
+        }
       }
+      const imageUrl = uploadedUrls[0] || "";
       const nowIso = new Date().toISOString();
       const cleanSourceUrl = sourceUrl.trim();
       const cleanPhone = contactPhone.trim();
@@ -588,6 +615,7 @@ export default function LostFoundAdminPage() {
         contactPhone: cleanPhone || "ติดต่อผ่านโพสต์ต้นทาง",
         sourceUrl: cleanSourceUrl,
         imageUrl,
+        imageUrls: uploadedUrls,
         updatedAt: nowIso,
       };
 
@@ -1835,31 +1863,120 @@ export default function LostFoundAdminPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">รูปภาพน้อง</label>
-              <div className="flex items-center gap-3">
-                {photoPreview && (
-                  <img
-                    src={photoPreview}
-                    alt="preview"
-                    className="w-16 h-16 rounded-xl object-cover border border-slate-200"
-                  />
-                )}
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  รูปภาพน้อง (ใส่ได้สูงสุด 3 รูป • รูปหลักแสดงบนการ์ด &amp; โปสเตอร์)
+                </label>
+                <span className="text-[11px] font-semibold text-slate-400">
+                  {photos.length}/3 รูป
+                </span>
+              </div>
+
+              {photos.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {photos.map((p, idx) => {
+                      const isPrimary = idx === primaryPhotoIdx;
+                      return (
+                        <div
+                          key={`${p.url}-${idx}`}
+                          className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all ${
+                            isPrimary
+                              ? "border-mint-600 ring-2 ring-mint-500/20"
+                              : "border-slate-200 hover:border-slate-300"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setPrimaryPhotoIdx(idx)}
+                            className="w-full h-full block"
+                            title="ตั้งเป็นรูปหลัก"
+                          >
+                            <img
+                              src={p.url}
+                              alt={`รูปน้อง ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                          {isPrimary ? (
+                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-mint-600 text-white text-[9px] font-bold">
+                              รูปหลัก
+                            </span>
+                          ) : (
+                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-slate-900/70 text-white text-[9px] font-semibold">
+                              รูป #{idx + 1}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPhotos((prev) => {
+                                const next = prev.filter((_, i) => i !== idx);
+                                if (primaryPhotoIdx >= next.length) {
+                                  setPrimaryPhotoIdx(Math.max(0, next.length - 1));
+                                }
+                                return next;
+                              });
+                            }}
+                            aria-label="ลบรูปนี้"
+                            className="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/75 hover:bg-rose-600 text-white flex items-center justify-center transition-colors"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      );
+                    })}
+
+                    {photos.length < 3 && (
+                      <label className="aspect-square rounded-xl border-2 border-dashed border-slate-200 hover:border-mint-400 bg-slate-50/70 hover:bg-mint-50/40 flex flex-col items-center justify-center gap-1 text-slate-500 cursor-pointer transition-colors">
+                        <Upload size={16} className="text-mint-600" />
+                        <span className="text-[11px] font-bold">เพิ่มรูป</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          className="hidden"
+                          onChange={(e) => {
+                            const files = Array.from(e.target.files || []);
+                            const remaining = Math.max(0, 3 - photos.length);
+                            const toAdd = files.slice(0, remaining).map((file) => ({
+                              file,
+                              url: URL.createObjectURL(file),
+                            }));
+                            if (toAdd.length > 0) {
+                              setPhotos((prev) => [...prev, ...toAdd].slice(0, 3));
+                            }
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    * แตะที่รูปเพื่อตั้งเป็น <strong>รูปหลัก</strong> (รูปที่เหลือจะแสดงในหน้าประกาศให้ดูหลายมุม)
+                  </p>
+                </div>
+              ) : (
                 <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer">
-                  <Upload size={14} /> เลือกรูปภาพ
+                  <Upload size={14} /> เลือกรูปภาพ (สูงสุด 3 รูป)
                   <input
                     type="file"
                     accept="image/*"
+                    multiple
                     className="hidden"
                     onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) {
-                        setPhotoFile(f);
-                        setPhotoPreview(URL.createObjectURL(f));
+                      const files = Array.from(e.target.files || []).slice(0, 3);
+                      if (files.length > 0) {
+                        setPhotos(
+                          files.map((file) => ({ file, url: URL.createObjectURL(file) }))
+                        );
+                        setPrimaryPhotoIdx(0);
                       }
+                      e.target.value = "";
                     }}
                   />
                 </label>
-              </div>
+              )}
             </div>
 
             <div className="pt-2 border-t border-slate-100 flex justify-end gap-2">

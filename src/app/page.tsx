@@ -479,7 +479,7 @@ export default function PublicHomePage() {
                       <div className="flex items-center gap-2 min-w-0">
                         <span
                           className={`w-2 h-2 rounded-full shrink-0 ${
-                            p.type === "lost" ? "bg-rose-500" : "bg-mint-500"
+                            p.type === "lost" ? "bg-rose-500" : "bg-sky-500"
                           }`}
                         />
                         <h3 className="text-xs font-bold text-slate-900 truncate">
@@ -489,8 +489,8 @@ export default function PublicHomePage() {
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                           p.type === "lost"
-                            ? "bg-rose-50 text-rose-600"
-                            : "bg-mint-50 text-mint-700"
+                            ? "bg-rose-50 text-rose-600 border border-rose-200/70"
+                            : "bg-sky-50 text-sky-700 border border-sky-200/70"
                         }`}
                       >
                         {p.type === "lost" ? "หาย" : "พบหลง"}

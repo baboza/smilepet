@@ -88,27 +88,38 @@ const calculateDays = (inDate: string, outDate: string) => {
   return Math.max(1, Math.ceil(diff));
 };
 
-const fetchDashboardOperational = async () => {
-  const todayStart = startOfDay(new Date()).toISOString();
-  const todayStr = format(new Date(), "yyyy-MM-dd");
+const getBangkokDateKey = (isoOrDate: string | Date = new Date()) => {
+  const d = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
+  if (isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+};
 
-  const sevenDaysAgo = new Date();
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
-  sevenDaysAgo.setHours(0, 0, 0, 0);
-  const sevenDaysAgoStr = format(sevenDaysAgo, "yyyy-MM-dd");
+const shiftBangkokDateKey = (dateKey: string, deltaDays: number) => {
+  const base = new Date(`${dateKey}T12:00:00+07:00`);
+  if (isNaN(base.getTime())) return dateKey;
+  base.setUTCDate(base.getUTCDate() + deltaDays);
+  return getBangkokDateKey(base);
+};
 
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-  thirtyDaysAgo.setHours(0, 0, 0, 0);
-  const thirtyDaysIso = thirtyDaysAgo.toISOString();
+const getBangkokDayBoundsIso = (dateKey: string) => ({
+  startIso: new Date(`${dateKey}T00:00:00+07:00`).toISOString(),
+  endIso: new Date(`${dateKey}T23:59:59.999+07:00`).toISOString(),
+});
 
-  const dueStart = new Date();
-  dueStart.setDate(dueStart.getDate() - 7);
-  const dueStartStr = format(dueStart, "yyyy-MM-dd");
+const fetchDashboardOperational = async (targetDateKey?: string) => {
+  const todayStr = targetDateKey || getBangkokDateKey(new Date());
+  const { startIso: todayStart, endIso: todayEnd } = getBangkokDayBoundsIso(todayStr);
 
-  const dueEnd = new Date();
-  dueEnd.setDate(dueEnd.getDate() + 14);
-  const dueEndStr = format(dueEnd, "yyyy-MM-dd");
+  const sevenDaysAgoStr = shiftBangkokDateKey(todayStr, -6);
+  const thirtyDaysIso = getBangkokDayBoundsIso(shiftBangkokDateKey(todayStr, -30)).startIso;
+
+  const dueStartStr = shiftBangkokDateKey(todayStr, -7);
+  const dueEndStr = shiftBangkokDateKey(todayStr, 14);
 
   // Single parallel batch — zero waterfalls!
   const [
@@ -132,7 +143,13 @@ const fetchDashboardOperational = async () => {
     gsDocs,
     billSnap,
   ] = await Promise.all([
-    getCountFromServer(query(collection(db, "opd_records"), where("createdAt", ">=", todayStart))),
+    getCountFromServer(
+      query(
+        collection(db, "opd_records"),
+        where("createdAt", ">=", todayStart),
+        where("createdAt", "<=", todayEnd)
+      )
+    ),
     getCountFromServer(query(collection(db, "appointments"), where("date", "==", todayStr))),
     getCountFromServer(query(collection(db, "hotel_bookings"), where("status", "==", "เช็คอินแล้ว"))),
     getCountFromServer(query(collection(db, "grooming_queues"), where("bookingDate", "==", todayStr))),
@@ -143,10 +160,34 @@ const fetchDashboardOperational = async () => {
     getDocs(query(collection(db, "admit_records"), where("status", "==", "กำลังรักษา"))),
     getDocs(query(collection(db, "hotel_bookings"), where("status", "==", "เช็คอินแล้ว"))),
     getDocs(query(collection(db, "grooming_queues"), where("bookingDate", "==", todayStr))),
-    getDocs(query(collection(db, "opd_records"), where("createdAt", ">=", thirtyDaysIso))),
-    getDocs(query(collection(db, "vaccinations"), where("createdAt", ">=", thirtyDaysIso))),
-    getDocs(query(collection(db, "parasite_preventions"), where("createdAt", ">=", thirtyDaysIso))),
-    getDocs(query(collection(db, "grooming_queues"), where("createdAt", ">=", thirtyDaysIso))),
+    getDocs(
+      query(
+        collection(db, "opd_records"),
+        where("createdAt", ">=", thirtyDaysIso),
+        where("createdAt", "<=", todayEnd)
+      )
+    ),
+    getDocs(
+      query(
+        collection(db, "vaccinations"),
+        where("createdAt", ">=", thirtyDaysIso),
+        where("createdAt", "<=", todayEnd)
+      )
+    ),
+    getDocs(
+      query(
+        collection(db, "parasite_preventions"),
+        where("createdAt", ">=", thirtyDaysIso),
+        where("createdAt", "<=", todayEnd)
+      )
+    ),
+    getDocs(
+      query(
+        collection(db, "grooming_queues"),
+        where("createdAt", ">=", thirtyDaysIso),
+        where("createdAt", "<=", todayEnd)
+      )
+    ),
     getDocs(
       query(
         collection(db, "vaccinations"),
@@ -161,7 +202,13 @@ const fetchDashboardOperational = async () => {
         where("nextAppointmentDate", "<=", dueEndStr)
       )
     ),
-    getDocs(query(collection(db, "gs_records"), where("date", ">=", sevenDaysAgoStr))),
+    getDocs(
+      query(
+        collection(db, "gs_records"),
+        where("date", ">=", sevenDaysAgoStr),
+        where("date", "<=", todayStr)
+      )
+    ),
     getDocs(collection(db, "linked_receipts")),
   ]);
 
@@ -177,16 +224,20 @@ const fetchDashboardOperational = async () => {
       }
     }
     if (data.createdAt) {
-      return format(new Date(data.createdAt), "dd/MM");
+      const bkkKey = getBangkokDateKey(data.createdAt);
+      if (bkkKey) {
+        const [, mm, dd] = bkkKey.split("-");
+        return `${dd}/${mm}`;
+      }
     }
     return null;
   };
 
   const casesByDay: Record<string, { opd: number; vaccine: number; parasite: number; grooming: number }> = {};
   for (let i = 0; i < 7; i++) {
-    const d = new Date(sevenDaysAgo);
-    d.setDate(d.getDate() + i);
-    casesByDay[format(d, "dd/MM")] = { opd: 0, vaccine: 0, parasite: 0, grooming: 0 };
+    const dk = shiftBangkokDateKey(sevenDaysAgoStr, i);
+    const [, mm, dd] = dk.split("-");
+    casesByDay[`${dd}/${mm}`] = { opd: 0, vaccine: 0, parasite: 0, grooming: 0 };
   }
 
   opdDocs.forEach((doc) => {
@@ -225,7 +276,10 @@ const fetchDashboardOperational = async () => {
 
   const rawOpdsToday = opdDocs.docs
     .map((d) => ({ id: d.id, ...(d.data() as any) }))
-    .filter((o) => (o.createdAt || "") >= todayStart)
+    .filter((o) => {
+      const c = o.createdAt || "";
+      return c >= todayStart && c <= todayEnd;
+    })
     .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
 
   const opdReceiptNumbers = new Set(
@@ -236,7 +290,7 @@ const fetchDashboardOperational = async () => {
     .map((d) => ({ id: d.id, ...(d.data() as any) }))
     .filter((b) => {
       const dt = b.receipt_date || b.linkedAt || "";
-      if (dt < todayStart) return false;
+      if (dt < todayStart || dt > todayEnd) return false;
       const rNo = String(b.receipt_number || b.id);
       if (b.opdRecordId || b.groomingQueueId || opdReceiptNumbers.has(rNo)) return false;
       return true;
@@ -280,26 +334,16 @@ const fetchDashboardOperational = async () => {
   };
 };
 
-const getBangkokDateKey = (isoOrDate: string | Date) => {
-  const d = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
-  if (isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Bangkok",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(d);
-};
-
-const fetchTodayLoyverseRevenue = async () => {
+const fetchTodayLoyverseRevenue = async (targetDateKey?: string) => {
   try {
-    const now = new Date();
-    const startOf7DaysTH = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
-    startOf7DaysTH.setDate(startOf7DaysTH.getDate() - 6);
-    startOf7DaysTH.setHours(0, 0, 0, 0);
+    const todayKey = targetDateKey || getBangkokDateKey(new Date());
+    const minDateKey = shiftBangkokDateKey(todayKey, -6);
+    const minIso = getBangkokDayBoundsIso(minDateKey).startIso.split(".")[0] + "Z";
 
-    const minIso = new Date(startOf7DaysTH.getTime() - 7 * 60 * 60 * 1000).toISOString().split(".")[0] + "Z";
-    const maxIso = now.toISOString().split(".")[0] + "Z";
+    const nowMs = Date.now();
+    const targetEndMs = new Date(getBangkokDayBoundsIso(todayKey).endIso).getTime();
+    const effectiveMaxMs = Math.min(nowMs, targetEndMs);
+    const maxIso = new Date(effectiveMaxMs).toISOString().split(".")[0] + "Z";
 
     const res = await fetch(
       `/api/loyverse/receipts?min=${encodeURIComponent(minIso)}&max=${encodeURIComponent(maxIso)}`
@@ -308,10 +352,7 @@ const fetchTodayLoyverseRevenue = async () => {
     const data = await res.json();
     const receipts: any[] = Array.isArray(data.receipts) ? data.receipts : [];
 
-    const todayKey = getBangkokDateKey(now);
-    const yesterdayDate = new Date(now);
-    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-    const yesterdayKey = getBangkokDateKey(yesterdayDate);
+    const yesterdayKey = shiftBangkokDateKey(todayKey, -1);
 
     let totalRevenue = 0;
     let receiptCount = 0;
@@ -388,6 +429,9 @@ export default function DashboardPage() {
   const queryClient = useQueryClient();
   const { openSearch } = useSearchStore();
   const [updatingGroomId, setUpdatingGroomId] = useState<string | null>(null);
+  const bkkTodayKey = useMemo(() => getBangkokDateKey(new Date()), []);
+  const bkkYesterdayKey = useMemo(() => shiftBangkokDateKey(bkkTodayKey, -1), [bkkTodayKey]);
+  const [selectedDateKey, setSelectedDateKey] = useState<string>(() => getBangkokDateKey(new Date()));
 
   const handleGroomingStatusChange = async (id: string, nextStatus: string) => {
     setUpdatingGroomId(id);
@@ -415,14 +459,14 @@ export default function DashboardPage() {
   });
 
   const { data: ops, isLoading: opsLoading } = useQuery({
-    queryKey: ["dashboard-operational"],
-    queryFn: fetchDashboardOperational,
+    queryKey: ["dashboard-operational", selectedDateKey],
+    queryFn: () => fetchDashboardOperational(selectedDateKey),
   });
 
   // Independent non-blocking Loyverse revenue query (auto-refresh every 30s)
   const { data: todayRevenue, isLoading: revLoading } = useQuery({
-    queryKey: ["dashboard-loyverse-today"],
-    queryFn: fetchTodayLoyverseRevenue,
+    queryKey: ["dashboard-loyverse-today", selectedDateKey],
+    queryFn: () => fetchTodayLoyverseRevenue(selectedDateKey),
     staleTime: 30 * 1000,
     refetchInterval: 30 * 1000,
     refetchIntervalInBackground: false,
@@ -495,7 +539,7 @@ export default function DashboardPage() {
         alerts: { dueCheckoutToday: 0, overdueReminders: 0 },
       };
     }
-    const todayStr = format(new Date(), "yyyy-MM-dd");
+    const todayStr = selectedDateKey;
 
     const appointments = ops.rawAppointments
       .map((a: any) => {
@@ -586,6 +630,7 @@ export default function DashboardPage() {
       const summary = [...diagList, o.diagnosisOthers].filter(Boolean).join(", ");
       const timeStr = o.createdAt
         ? new Date(o.createdAt).toLocaleTimeString("th-TH", {
+            timeZone: "Asia/Bangkok",
             hour: "2-digit",
             minute: "2-digit",
           })
@@ -638,7 +683,11 @@ export default function DashboardPage() {
         .join(", ");
       const dt = b.receipt_date || b.linkedAt;
       const timeStr = dt
-        ? new Date(dt).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })
+        ? new Date(dt).toLocaleTimeString("th-TH", {
+            timeZone: "Asia/Bangkok",
+            hour: "2-digit",
+            minute: "2-digit",
+          })
         : "-";
       return {
         id: `bill-${b.id}`,
@@ -695,13 +744,15 @@ export default function DashboardPage() {
   }, [ops, directory]);
 
   const formattedDate = useMemo(() => {
+    const d = new Date(`${selectedDateKey}T12:00:00+07:00`);
     return new Intl.DateTimeFormat("th-TH", {
+      timeZone: "Asia/Bangkok",
       weekday: "long",
       day: "numeric",
       month: "long",
       year: "numeric",
-    }).format(new Date());
-  }, []);
+    }).format(isNaN(d.getTime()) ? new Date() : d);
+  }, [selectedDateKey]);
 
   const revenueDisplay = revLoading
     ? "..."
@@ -718,6 +769,40 @@ export default function DashboardPage() {
         subtitle={`${formattedDate} • ● เรียลไทม์ • ยินดีต้อนรับ ${user?.displayName || user?.email || ""}`}
         actions={
           <>
+            <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setSelectedDateKey(bkkTodayKey)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  selectedDateKey === bkkTodayKey
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                วันนี้
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDateKey(bkkYesterdayKey)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  selectedDateKey === bkkYesterdayKey
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                เมื่อวาน
+              </button>
+              <input
+                type="date"
+                value={selectedDateKey}
+                max={bkkTodayKey}
+                onChange={(e) => {
+                  if (e.target.value) setSelectedDateKey(e.target.value);
+                }}
+                aria-label="เลือกวันที่ดูภาพรวม"
+                className="ml-1 px-2 py-1 text-xs font-semibold text-slate-700 bg-transparent outline-none cursor-pointer"
+              />
+            </div>
             <button
               onClick={openSearch}
               className="md:hidden inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"

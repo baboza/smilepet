@@ -639,7 +639,7 @@ export function FindFeedClient({ initialPosts }: { initialPosts: LostFoundPost[]
                                   ? "bg-emerald-500"
                                   : isLost
                                     ? "bg-rose-500"
-                                    : "bg-mint-500"
+                                    : "bg-sky-500"
                               }`}
                             />
                             <div className="min-w-0">
@@ -655,10 +655,10 @@ export function FindFeedClient({ initialPosts }: { initialPosts: LostFoundPost[]
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                               isReunited
-                                ? "bg-emerald-50 text-emerald-700"
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200/70"
                                 : isLost
-                                  ? "bg-rose-50 text-rose-600"
-                                  : "bg-mint-50 text-mint-700"
+                                  ? "bg-rose-50 text-rose-600 border border-rose-200/70"
+                                  : "bg-sky-50 text-sky-700 border border-sky-200/70"
                             }`}
                           >
                             {isReunited ? "กลับบ้าน" : isLost ? "หาย" : "พบหลง"}

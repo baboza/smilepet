@@ -26,15 +26,15 @@ export async function GET(request: Request) {
       created_at_min = minParam;
       created_at_max = new Date().toISOString().split(".")[0] + "Z";
     } else {
-      const now = new Date();
-      const startOfDayTH = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
-      startOfDayTH.setHours(0, 0, 0, 0);
+      const todayBkk = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Bangkok",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
 
-      const endOfDayTH = new Date(startOfDayTH);
-      endOfDayTH.setHours(23, 59, 59, 999);
-
-      created_at_min = new Date(startOfDayTH.getTime() - 7 * 60 * 60 * 1000).toISOString().split(".")[0] + "Z";
-      created_at_max = new Date(endOfDayTH.getTime() - 7 * 60 * 60 * 1000).toISOString().split(".")[0] + "Z";
+      created_at_min = new Date(`${todayBkk}T00:00:00+07:00`).toISOString().split(".")[0] + "Z";
+      created_at_max = new Date(`${todayBkk}T23:59:59+07:00`).toISOString().split(".")[0] + "Z";
     }
 
     // Paginate via cursor so yearly / custom ranges fetch all receipts accurately

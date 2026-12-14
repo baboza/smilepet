@@ -784,6 +784,9 @@ async function renderLostFoundPosterCanvas(
   const traitBits = [
     post.breed ? `พันธุ์${post.breed}` : null,
     post.color ? `สี${post.color}` : null,
+    post.gender && post.gender !== "ไม่ทราบ" && post.gender !== "ไม่ระบุ"
+      ? `เพศ${post.gender}`
+      : null,
     post.eventDate ? `วันที่${isLost ? "หาย" : "พบ"} ${formatThaiDate(post.eventDate)}` : null,
   ].filter(Boolean);
   const subDetails = [traitBits.join(" • "), post.details?.trim()].filter(Boolean).join("\n");
