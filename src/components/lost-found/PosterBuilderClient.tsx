@@ -32,6 +32,9 @@ import {
   Palette,
   Smartphone,
   Printer,
+  ChevronDown,
+  Eye,
+  Edit3,
 } from "lucide-react";
 import { db, auth } from "@/lib/firebase/config";
 import { uploadImage } from "@/lib/firebase/storage";
@@ -104,6 +107,9 @@ export function PosterBuilderClient({
 } = {}) {
   const isCatMode = mode === "cat";
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [mobileTab, setMobileTab] = useState<"form" | "preview">("form");
+  const [seoOpen, setSeoOpen] = useState(false);
   const [type, setType] = useState<"lost" | "found">("lost");
   const [petName, setPetName] = useState("");
   const [species, setSpecies] = useState<"แมว" | "สุนัข" | "นก" | "อื่นๆ">(defaultSpecies);
@@ -419,46 +425,69 @@ export function PosterBuilderClient({
             </Link>
             <div className="min-w-0">
               <p className="text-sm font-bold text-[#111827] truncate">
-                สร้างโปสเตอร์หมาหาย-แมวหาย ฟรี
+                สร้างโปสเตอร์สัตว์หาย
               </p>
               <p className="text-[11px] text-slate-500 truncate">
-                ไม่ต้องล็อกอิน • โหลดแชร์ Facebook / LINE ได้ทันที
+                โดย คลินิกสมายล์เพ็ทรักษาสัตว์
               </p>
             </div>
           </div>
           <Link
-            href="/find/post"
+            href="/find"
             className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#111827] hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
           >
-            ลงประกาศแผนที่
+            แผนที่สัตว์หาย
           </Link>
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 py-6 sm:py-8 space-y-8">
+      <main className="max-w-5xl mx-auto px-4 py-4 sm:py-8 space-y-4 sm:space-y-8">
         {/* Hero Intro */}
-        <section className="text-center max-w-2xl mx-auto space-y-2.5">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-mint-50 border border-mint-200 text-mint-700 text-xs font-semibold">
-            <Sparkles size={13} /> ฟรี 100% • ไม่ต้องสมัครสมาชิก • ไม่มีลายน้ำบังรูป
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#111827]">
+        <section className="text-center max-w-2xl mx-auto">
+          <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight text-[#111827]">
             {isCatMode
               ? "สร้างโปสเตอร์แมวหาย ฟรี — ทำป้าย & ใบปลิวแมวหาย A4"
               : "สร้างโปสเตอร์หมาหาย แมวหาย อัตโนมัติ"}
           </h1>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            {isCatMode
-              ? "ทำป้ายและใบปลิวประกาศตามหาแมวหายฟรี ไม่ต้องล็อกอิน เลือกได้ทั้งขนาดแชร์ Facebook/LINE และใบปลิว A4 มีช่องฉีกเบอร์โทร 6 ช่อง พร้อม QR Code สแกนแจ้งเบาะแสและปักหมุดแผนที่ 77 จังหวัด"
-              : "กรอกข้อมูลน้องแล้วกดดาวน์โหลดเป็นรูปป้ายประกาศขนาดมาตรฐาน (1080×1350px) รองรับทั้งรูปแนวตั้งและแนวนอน พร้อมเบอร์โทรและจุดที่หาย เหมาะสำหรับแชร์ Facebook, LINE หรือสั่งปริ้นท์ติดเสาไฟได้ทันที"}
-          </p>
         </section>
+
+        {/* Mobile Sticky Tab Switcher */}
+        <div className="lg:hidden sticky top-14 z-20 -mx-4 px-4 py-2 bg-[#FAFAFA]/95 backdrop-blur-md border-b border-slate-200/70">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/75">
+            <button
+              type="button"
+              onClick={() => setMobileTab("form")}
+              className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold transition-all ${
+                mobileTab === "form"
+                  ? "bg-white text-[#111827] shadow-sm"
+                  : "text-slate-600 hover:text-[#111827]"
+              }`}
+            >
+              <Edit3 size={14} />
+              กรอกข้อมูล
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab("preview")}
+              className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold transition-all ${
+                mobileTab === "preview"
+                  ? "bg-white text-[#111827] shadow-sm"
+                  : "text-slate-600 hover:text-[#111827]"
+              }`}
+            >
+              <Eye size={14} />
+              ดูตัวอย่างโปสเตอร์
+            </button>
+          </div>
+        </div>
 
         {/* Builder Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Form Column */}
           <form
+            ref={formRef}
             onSubmit={handleDownload}
-            className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-5"
+            className={`${mobileTab === "form" ? "block" : "hidden lg:block"} lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 space-y-5`}
           >
             {/* Type Toggle */}
             <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100">
@@ -949,7 +978,7 @@ export function PosterBuilderClient({
           </form>
 
           {/* Live Preview Column — Iconic Flat Graphic Style */}
-          <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-4">
+          <div className={`${mobileTab === "preview" ? "block" : "hidden lg:block"} lg:col-span-5 lg:sticky lg:top-20 space-y-4`}>
             <div
               className={`rounded-2xl overflow-hidden shadow-md border border-slate-300/80 ${
                 posterTheme === "yellow"
@@ -1131,28 +1160,50 @@ export function PosterBuilderClient({
               )}
             </div>
 
-            {/* Funnel to Map Posting */}
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-[#111827]">
-                  อยากให้คนในพื้นที่ช่วยดูบนแผนที่ด้วยไหม?
-                </p>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  ลงประกาศปักหมุด GPS บน SmilePet Find ฟรี 77 จังหวัด
-                </p>
-              </div>
-              <Link
-                href="/find/post"
-                className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-mint-600 hover:bg-mint-700 text-white text-xs font-bold transition-colors"
+            {/* Mobile Preview Action Bar */}
+            <div className="lg:hidden space-y-2.5 pt-1">
+              <button
+                type="button"
+                disabled={isGenerating}
+                onClick={() => formRef.current?.requestSubmit()}
+                className="w-full py-3.5 px-5 rounded-2xl bg-[#e11d48] hover:bg-[#be123c] disabled:opacity-60 text-white font-bold text-sm shadow-sm flex items-center justify-center gap-2 transition-colors"
               >
-                ลงประกาศ <ArrowRight size={13} />
-              </Link>
+                <Download size={18} />
+                {isGenerating
+                  ? publishToMap
+                    ? "กำลังสร้างโปสเตอร์และลงแผนที่..."
+                    : "กำลังสร้างรูปโปสเตอร์..."
+                  : publishToMap
+                    ? "สร้างโปสเตอร์ + ลงประกาศแผนที่ฟรี"
+                    : "ดาวน์โหลดรูป Poster (1080×1350px) ฟรี"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileTab("form")}
+                className="w-full py-2.5 px-4 rounded-xl bg-white border border-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center gap-1.5 hover:bg-slate-50 transition-colors"
+              >
+                <Edit3 size={14} />
+                กลับไปแก้ไขข้อมูล
+              </button>
             </div>
           </div>
         </div>
 
-        {/* GEO Answer-First Summary + Comparison Table + How-To + FAQ (Below the Fold) */}
-        <section className="space-y-4 pt-4">
+        {/* GEO Answer-First Summary + Comparison Table + How-To + FAQ (Collapsed on Mobile, Open on Desktop) */}
+        <details
+          open={seoOpen}
+          onToggle={(e) => setSeoOpen(e.currentTarget.open)}
+          className="group bg-white rounded-2xl border border-slate-200/80 overflow-hidden"
+        >
+          <summary className="list-none cursor-pointer px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-xs sm:text-sm font-bold text-slate-800 hover:bg-slate-50 transition-colors [&::-webkit-details-marker]:hidden">
+            <span>คู่มือวิธีใช้ ขนาดใบปลิว A4 &amp; คำถามที่พบบ่อย (FAQ)</span>
+            <ChevronDown
+              size={18}
+              className="text-slate-400 transition-transform duration-200 group-open:rotate-180 shrink-0"
+            />
+          </summary>
+          <div className="px-4 sm:px-5 pb-5 pt-1 border-t border-slate-100">
+            <section className="space-y-4 pt-3">
           {/* Direct Answer Block for Google AI Overview */}
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 space-y-3">
             <h2 className="text-base sm:text-lg font-extrabold text-[#111827]">
@@ -1244,14 +1295,21 @@ export function PosterBuilderClient({
             <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-2.5">
               <h2 className="text-base font-bold text-[#111827] flex items-center gap-2">
                 <Share2 size={16} className="text-mint-600" />
-                ทริคทำป้ายหมาหาย-แมวหาย &amp; จุดติดใบปลิวให้เจอไว
+                คู่มือทำประกาศหมาหาย-แมวหาย &amp; ติดใบปลิว A4 ให้เจอไว
               </h2>
               <ul className="text-xs sm:text-sm text-slate-600 space-y-1.5 list-disc pl-5 leading-relaxed">
-                <li>ใช้รูปถ่ายที่เห็นหน้าและสีขน/ตำหนิชัดเจนที่สุด (รูปแนวตั้งระบบจะจัดวางให้ไม่โดนตัดหัว)</li>
-                <li>ระบุจุดสังเกตสำคัญ เช่น ใส่ปลอกคอสีอะไร หางกุด หรือมีแผลเป็น</li>
-                <li>หากน้องขี้ตกใจ ควรเขียนว่า &ldquo;ห้ามไล่จับ ให้โทรแจ้งทันที&rdquo; เพื่อไม่ให้น้องวิ่งเตลิด</li>
-                <li>ปริ้นท์โหมด <strong>A4 ฉีกเบอร์</strong> ติดตามปากซอย ป้อมยาม ร้านสะดวกซื้อ ตลาดนัด และคลินิกสัตวแพทย์ในรัศมี 1–2 กม.</li>
-                <li>แชร์รูปโปสเตอร์ขนาด 4:5 เข้ากลุ่ม Facebook ประจำอำเภอ/จังหวัด และกลุ่มไลน์หมู่บ้านทันที</li>
+                <li>
+                  <strong>ประกาศแมวหาย (รัศมี 300–500 เมตร):</strong> แมวมักหลบซ่อนใกล้บ้านในซอกตึก ใต้ท้องรถ หรือบ้านข้างเคียง ควรปริ้นท์ใบปลิว <strong>A4 ฉีกเบอร์</strong> ติดรอบซอย ป้อมยาม และร้านค้าใกล้บ้าน พร้อมใส่ซองพลาสติกใสกันฝน
+                </li>
+                <li>
+                  <strong>ประกาศหมาหาย (รัศมี 1–3 กม.):</strong> สุนัขมักเดินตามถนนใหญ่หรือชุมชน เลือกธีมสี <strong>แดงด่วน</strong> หรือ <strong>เหลือง-ดำ</strong> เพื่อให้คนขับรถผ่านอ่านเบอร์โทรและเห็นรูปชัดใน 3 วินาที แล้วติดตามปากซอย ตลาด วินมอเตอร์ไซค์ และคลินิกสัตว์
+                </li>
+                <li>
+                  <strong>รูปถ่ายและคำเตือนสำคัญ:</strong> เลือกรูปที่เห็นหน้าและสีขน/ปลอกคอชัดเจนที่สุด (ระบบรองรับรูปแนวตั้งไม่ตัดหัว) และถ้าสัตว์เลี้ยงขี้ตกใจให้เขียนย้ำว่า &ldquo;ห้ามวิ่งไล่จับ ให้ถ่ายรูปแล้วโทรแจ้งทันที&rdquo;
+                </li>
+                <li>
+                  <strong>แชร์ออนไลน์ + QR Code ปักหมุด:</strong> ดาวน์โหลดโปสเตอร์ขนาด 4:5 (1080×1350 px) แชร์ลงกลุ่ม Facebook ตามหาสัตว์หายและ LINE หมู่บ้าน พร้อม QR Code ให้คนพบเห็นสแกนดูพิกัดล่าสุดบนแผนที่และแจ้งเบาะแสได้ทันที
+                </li>
               </ul>
             </div>
 
@@ -1296,6 +1354,8 @@ export function PosterBuilderClient({
             </div>
           </div>
         </section>
+          </div>
+        </details>
       </main>
 
       {/* Post-Download Success & Map Modal */}
