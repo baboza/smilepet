@@ -7,10 +7,13 @@ function getAdminApp(): App | null {
     return getApps()[0];
   }
 
-  const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+  const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY?.trim();
   if (rawJson) {
     try {
-      const parsed = JSON.parse(rawJson);
+      const normalized = rawJson.startsWith("{")
+        ? rawJson
+        : Buffer.from(rawJson, "base64").toString("utf8");
+      const parsed = JSON.parse(normalized);
       if (parsed.private_key && typeof parsed.private_key === "string") {
         parsed.private_key = parsed.private_key.replace(/\\n/g, "\n");
       }

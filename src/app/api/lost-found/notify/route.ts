@@ -4,8 +4,9 @@ import { db } from "@/lib/firebase/config";
 import { getAdminFirestore, getAdminMessaging } from "@/lib/firebase/admin";
 
 interface NotifyRequestBody {
-  event: "new_post" | "new_sighting";
-  postId: string;
+  event: "new_post" | "new_sighting" | "test";
+  postId?: string;
+  token?: string;
   sightingLocation?: string;
 }
 
@@ -15,8 +16,8 @@ export async function POST(req: Request) {
     const event = body.event;
     const postId = typeof body.postId === "string" ? body.postId.trim() : "";
 
-    if (!postId || (event !== "new_post" && event !== "new_sighting")) {
-      return NextResponse.json({ error: "Invalid notification payload" }, { status: 400 });
+    if (event !== "new_post" && event !== "new_sighting" && event !== "test") {
+      return NextResponse.json({ error: "Invalid event" }, { status: 400 });
     }
 
     const adminMessaging = getAdminMessaging();
@@ -25,6 +26,38 @@ export async function POST(req: Request) {
         sent: 0,
         skippedReason: "Firebase Admin credentials not configured",
       });
+    }
+
+    if (event === "test") {
+      const targetToken = typeof body.token === "string" ? body.token.trim() : "";
+      if (!targetToken) {
+        return NextResponse.json({ error: "Missing token" }, { status: 400 });
+      }
+      await adminMessaging.send({
+        token: targetToken,
+        notification: {
+          title: "🔔 ทดสอบแจ้งเตือน SmilePet Find",
+          body: "อุปกรณ์นี้พร้อมรับแจ้งเตือนสัตว์หายและเบาะแสใหม่แล้วครับ!",
+        },
+        data: {
+          title: "🔔 ทดสอบแจ้งเตือน SmilePet Find",
+          body: "อุปกรณ์นี้พร้อมรับแจ้งเตือนสัตว์หายและเบาะแสใหม่แล้วครับ!",
+          url: "/find",
+          tag: "smilepet-test-alert",
+        },
+        webpush: {
+          fcmOptions: { link: "https://smilepet.site/find" },
+          notification: {
+            icon: "https://smilepet.site/icons/icon-192.png",
+            badge: "https://smilepet.site/icons/icon-192.png",
+          },
+        },
+      });
+      return NextResponse.json({ sent: 1 });
+    }
+
+    if (!postId) {
+      return NextResponse.json({ error: "Missing postId" }, { status: 400 });
     }
 
     // Verify post exists in Firestore to prevent arbitrary push spam
@@ -83,7 +116,7 @@ export async function POST(req: Request) {
           .get();
         snap.docs.forEach((d) => {
           const data = d.data();
-          if (data.token && (!authorUid || data.uid !== authorUid)) {
+          if (data.token) {
             tokenDocs.push({ id: d.id, token: data.token, uid: data.uid });
           }
         });
@@ -93,7 +126,7 @@ export async function POST(req: Request) {
         );
         snap.docs.forEach((d) => {
           const data = d.data();
-          if (data.token && (!authorUid || data.uid !== authorUid)) {
+          if (data.token) {
             tokenDocs.push({ id: d.id, token: data.token, uid: data.uid });
           }
         });
@@ -179,8 +212,11 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({ sent: totalSent, totalSubscribers: tokens.length });
-  } catch (err) {
+  } catch (err: any) {
     console.error("Push notify error:", err);
-    return NextResponse.json({ sent: 0, error: "Notify failed" }, { status: 500 });
+    return NextResponse.json(
+      { sent: 0, error: "Notify failed", detail: err?.message || String(err) },
+      { status: 500 }
+    );
   }
 }

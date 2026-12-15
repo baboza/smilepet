@@ -632,6 +632,11 @@ export default function LostFoundAdminPage() {
           createdByAdmin: true,
           createdAt: nowIso,
         });
+        fetch("/api/lost-found/notify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ event: "new_post", postId: docRef.id }),
+        }).catch(() => null);
         const created: LostFoundPost = {
           id: docRef.id,
           ...payload,
