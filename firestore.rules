@@ -40,6 +40,15 @@ service cloud.firestore {
       allow read, create, update, delete: if request.auth != null;
     }
 
+    match /push_subscriptions/{subId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['token', 'province'])
+        && request.resource.data.token is string
+        && request.resource.data.token.size() > 10
+        && request.resource.data.province is string;
+      allow delete: if true;
+    }
+
     // --- Public Website & SEO Analytics ---
     match /site_analytics/{dateId} {
       allow read: if request.auth != null;

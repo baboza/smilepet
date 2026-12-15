@@ -94,9 +94,19 @@ export async function subscribeToLostFoundPush(options: {
     }
 
     return { ok: true, token };
-  } catch (err) {
+  } catch (err: any) {
     console.error("Push subscription error:", err);
-    return { ok: false, error: "เกิดข้อผิดพลาดในการเปิดแจ้งเตือน กรุณาลองใหม่อีกครั้ง" };
+    const code = err?.code || "";
+    if (code === "permission-denied") {
+      return {
+        ok: false,
+        error: "ยังไม่ได้เปิดสิทธิ์ Firestore Rules สำหรับ push_subscriptions",
+      };
+    }
+    return {
+      ok: false,
+      error: `เกิดข้อผิดพลาดในการเปิดแจ้งเตือน (${code || err?.message || "unknown"})`,
+    };
   }
 }
 
