@@ -493,7 +493,7 @@ export default function PublicHomePage() {
                             : "bg-sky-50 text-sky-700 border border-sky-200/70"
                         }`}
                       >
-                        {p.type === "lost" ? "หาย" : "พบหลง"}
+                        {p.type === "lost" ? "หาย" : "ตามหาเจ้าของ"}
                       </span>
                     </div>
 
@@ -854,7 +854,7 @@ export default function PublicHomePage() {
             <div className="lg:col-span-7 bg-slate-50 rounded-2xl border border-slate-200/80 overflow-hidden min-h-[360px]">
               <iframe
                 title="แผนที่คลินิกสมายล์เพ็ทรักษาสัตว์ มหาสารคาม"
-                src="https://maps.google.com/maps?q=16.1851,103.3026&z=15&output=embed"
+                src="https://maps.google.com/maps?q=%E0%B8%84%E0%B8%A5%E0%B8%B4%E0%B8%99%E0%B8%B4%E0%B8%81%E0%B8%AA%E0%B8%A1%E0%B8%B2%E0%B8%A2%E0%B8%A5%E0%B9%8C%E0%B9%80%E0%B8%9E%E0%B9%87%E0%B8%97%E0%B8%A3%E0%B8%B1%E0%B8%81%E0%B8%A9%E0%B8%B2%E0%B8%AA%E0%B8%B1%E0%B8%95%E0%B8%A7%E0%B9%8C+%E0%B8%A1%E0%B8%AB%E0%B8%B2%E0%B8%AA%E0%B8%B2%E0%B8%A3%E0%B8%84%E0%B8%B2%E0%B8%A1&ll=16.2017764,103.2662395&z=16&output=embed"
                 className="w-full h-full min-h-[360px] border-0"
                 loading="lazy"
                 referrerPolicy="no-referrer-when-downgrade"
