@@ -154,6 +154,15 @@ export default function LostFoundPostDetailPage({
       await updateDoc(doc(db, "lost_found_posts", post.id), {
         sightingsCount: increment(1),
       });
+      fetch("/api/lost-found/notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event: "new_sighting",
+          postId: post.id,
+          sightingLocation: sightingLoc.trim(),
+        }),
+      }).catch(() => null);
       setSightings((prev) => [{ id: ref.id, ...newItem }, ...prev]);
       setPost((prev) => (prev ? { ...prev, sightingsCount: (prev.sightingsCount || 0) + 1 } : null));
       setSightingMsg("");

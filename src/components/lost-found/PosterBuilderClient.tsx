@@ -295,6 +295,11 @@ export function PosterBuilderClient({
         updatedAt: nowIso,
       });
       await fetch("/api/lost-found?fresh=1").catch(() => null);
+      fetch("/api/lost-found/notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event: "new_post", postId: docRef.id }),
+      }).catch(() => null);
       return docRef.id;
     } catch (err) {
       console.error("Publish from poster error:", err);

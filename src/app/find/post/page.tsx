@@ -280,6 +280,12 @@ function FindPostFormContent() {
         createdAt: nowIso,
       });
 
+      fetch("/api/lost-found/notify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event: "new_post", postId: docRef.id }),
+      }).catch(() => null);
+
       if (postType === "found" && currentUser?.uid) {
         await setDoc(
           doc(db, "pet_heroes", currentUser.uid),
