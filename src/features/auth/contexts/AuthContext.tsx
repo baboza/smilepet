@@ -111,6 +111,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             console.error("Failed to sync user profile doc:", err);
           }
 
+          // Sync staff analytics exclusion flag
+          try {
+            if (STAFF_ROLES.has(role)) {
+              window.localStorage.setItem("smilepet_staff_uid", firebaseUser.uid);
+            } else {
+              window.localStorage.removeItem("smilepet_staff_uid");
+            }
+          } catch {
+            // Ignore storage errors
+          }
+
           setUser({
             ...firebaseUser,
             role,
@@ -121,6 +132,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           setUser(firebaseUser);
         }
       } else {
+        try {
+          window.localStorage.removeItem("smilepet_staff_uid");
+        } catch {
+          // Ignore storage errors
+        }
         setUser(null);
       }
       setLoading(false);

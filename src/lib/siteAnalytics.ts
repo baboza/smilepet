@@ -1,4 +1,4 @@
-import { db } from "@/lib/firebase/config";
+import { auth, db } from "@/lib/firebase/config";
 import {
   collection,
   doc,
@@ -24,6 +24,36 @@ export interface DailySiteAnalytics {
 
 export const SITE_ANALYTICS_QUERY_KEY = ["site-analytics"] as const;
 
+const ADMIN_STAFF_ROLES = new Set([
+  "superadmin",
+  "owner",
+  "admin",
+  "doctor",
+  "reception",
+  "staff",
+]);
+
+/** Skip analytics for localhost dev and logged-in clinic/admin staff accounts. */
+export function shouldSkipAnalytics(userRole?: string): boolean {
+  if (typeof window === "undefined") return true;
+  const host = window.location.hostname;
+  if (host === "localhost" || host === "127.0.0.1") return true;
+  if (userRole && ADMIN_STAFF_ROLES.has(userRole)) return true;
+
+  const currentUser = auth.currentUser;
+  if (currentUser) {
+    if (currentUser.email === "jirawat.s@msu.ac.th") return true;
+    try {
+      if (window.localStorage.getItem("smilepet_staff_uid") === currentUser.uid) {
+        return true;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return false;
+}
+
 export function getThaiDateString(date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Bangkok",
@@ -47,9 +77,12 @@ export function classifyPublicRoute(pathname: string): PublicPageSection | null 
   return null;
 }
 
-export async function recordPublicPageView(pathname: string): Promise<void> {
+export async function recordPublicPageView(
+  pathname: string,
+  userRole?: string
+): Promise<void> {
   const section = classifyPublicRoute(pathname);
-  if (!section || typeof window === "undefined") return;
+  if (!section || shouldSkipAnalytics(userRole)) return;
 
   const today = getThaiDateString();
   const sessionKey = `smilepet_pv_${today}_${pathname}`;
@@ -91,8 +124,8 @@ export async function recordPublicPageView(pathname: string): Promise<void> {
   }
 }
 
-export async function recordPosterDownload(): Promise<void> {
-  if (typeof window === "undefined") return;
+export async function recordPosterDownload(userRole?: string): Promise<void> {
+  if (shouldSkipAnalytics(userRole)) return;
   const today = getThaiDateString();
   try {
     await setDoc(
