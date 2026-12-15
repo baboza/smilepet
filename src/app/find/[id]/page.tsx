@@ -174,7 +174,7 @@ export default function LostFoundPostDetailPage({
     if (!post) return;
     const url = `${window.location.origin}/find/${post.id}`;
     const text = `${
-      post.type === "lost" ? "ตามหาสัตว์หาย" : "พบสัตว์หลง"
+      post.type === "lost" ? "ตามหาสัตว์หาย" : "ตามหาเจ้าของ"
     }: ${post.petName || post.species} จ.${post.province || "มหาสารคาม"} ${post.location} โทร ${post.contactPhone}`;
     if (navigator.share) {
       try {
@@ -321,7 +321,7 @@ export default function LostFoundPostDetailPage({
                       </>
                     ) : (
                       <>
-                        <PawPrint size={12} /> พบสัตว์หลง
+                        <PawPrint size={12} /> ตามหาเจ้าของ
                       </>
                     )}
                   </span>

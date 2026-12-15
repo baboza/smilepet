@@ -29,10 +29,10 @@ export const metadata: Metadata = {
       "ทำโปสเตอร์และใบปลิวตามหาแมวหายฟรีใน 15 วินาที ไม่ต้องล็อกอิน พร้อม QR Code สแกนแจ้งเบาะแสและช่องฉีกเบอร์โทร A4",
     images: [
       {
-        url: "https://smilepet.site/og-find.png",
-        width: 1200,
-        height: 630,
-        alt: "สร้างโปสเตอร์แมวหาย ฟรี — SmilePet Find",
+        url: "https://smilepet.site/poster-sample-cat.png",
+        width: 1080,
+        height: 1350,
+        alt: "ตัวอย่างโปสเตอร์แมวหาย ฟรี — SmilePet Find",
       },
     ],
   },
@@ -41,7 +41,7 @@ export const metadata: Metadata = {
     title: "สร้างโปสเตอร์แมวหาย ฟรี — ใบปลิวแมวหาย A4 ฉีกเบอร์ | SmilePet Find",
     description:
       "สร้างโปสเตอร์แมวหายฟรี ไม่ต้องล็อกอิน พร้อม QR Code สแกนแจ้งเบาะแสและแชร์เข้า Facebook / LINE ทันที",
-    images: ["https://smilepet.site/og-find.png"],
+    images: ["https://smilepet.site/poster-sample-cat.png"],
   },
 };
 
@@ -52,6 +52,7 @@ const CAT_POSTER_JSON_LD = {
       "@type": "WebApplication",
       name: "เครื่องมือสร้างโปสเตอร์แมวหาย ฟรี — SmilePet Find",
       url: "https://smilepet.site/find/poster/cat",
+      image: "https://smilepet.site/poster-sample-cat.png",
       applicationCategory: "UtilitiesApplication",
       operatingSystem: "All",
       isAccessibleForFree: true,

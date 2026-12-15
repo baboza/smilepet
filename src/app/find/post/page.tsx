@@ -436,7 +436,7 @@ function FindPostFormContent() {
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                <PawPrint size={14} /> พบสัตว์หลง
+                <PawPrint size={14} /> ตามหาเจ้าของ
               </button>
             </div>
 

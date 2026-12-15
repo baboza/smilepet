@@ -893,7 +893,7 @@ export default function LostFoundAdminPage() {
             }}
           />
           <StatCard
-            title="พบสัตว์หลง (Found)"
+            title="ตามหาเจ้าของ (Found)"
             value={`${stats.activeFound} เคส`}
             subtitle="รอเจ้าของมารับ"
             icon={PawPrint}
@@ -955,7 +955,7 @@ export default function LostFoundAdminPage() {
                 >
                   <option value="all">ทุกสถานะ</option>
                   <option value="lost">กำลังตามหา</option>
-                  <option value="found">พบสัตว์หลง</option>
+                  <option value="found">ตามหาเจ้าของ</option>
                   <option value="reunited">กลับบ้านแล้ว</option>
                 </select>
 
@@ -1047,7 +1047,7 @@ export default function LostFoundAdminPage() {
                                   </>
                                 ) : (
                                   <>
-                                    <PawPrint size={11} /> พบหลง
+                                    <PawPrint size={11} /> ตามหาเจ้าของ
                                   </>
                                 )}
                               </span>

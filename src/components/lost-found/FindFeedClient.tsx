@@ -512,8 +512,8 @@ export function FindFeedClient({ initialPosts }: { initialPosts: LostFoundPost[]
               [
                 { id: "all", label: "ทั้งหมด", mobileLabel: "ทั้งหมด" },
                 { id: "lost", label: `สัตว์หาย (${stats.lost})`, mobileLabel: `หาย (${stats.lost})` },
-                { id: "found", label: `พบหลง (${stats.found})`, mobileLabel: `พบ (${stats.found})` },
-                { id: "reunited", label: `กลับบ้าน (${stats.reunited})`, mobileLabel: `กลับ (${stats.reunited})` },
+                { id: "found", label: `ตามหาเจ้าของ (${stats.found})`, mobileLabel: `หาเจ้าของ (${stats.found})` },
+                { id: "reunited", label: `กลับบ้านแล้ว (${stats.reunited})`, mobileLabel: `กลับบ้าน (${stats.reunited})` },
                 { id: "mine", label: "ประกาศของฉัน", mobileLabel: "ประกาศฉัน" },
               ] as const
             ).map((tab) => (
@@ -661,7 +661,7 @@ export function FindFeedClient({ initialPosts }: { initialPosts: LostFoundPost[]
                                   : "bg-sky-50 text-sky-700 border border-sky-200/70"
                             }`}
                           >
-                            {isReunited ? "กลับบ้าน" : isLost ? "หาย" : "พบหลง"}
+                            {isReunited ? "กลับบ้านแล้ว" : isLost ? "หาย" : "ตามหาเจ้าของ"}
                           </span>
                         </div>
 
@@ -854,7 +854,7 @@ export function FindFeedClient({ initialPosts }: { initialPosts: LostFoundPost[]
                   href="/find/post?type=found"
                   className="px-4 py-2 rounded-full bg-slate-100 text-slate-800 text-xs font-bold"
                 >
-                  พบสัตว์หลง
+                  ตามหาเจ้าของ
                 </Link>
               </div>
             </div>

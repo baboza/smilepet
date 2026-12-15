@@ -33,10 +33,16 @@ export const metadata: Metadata = {
       "ทำป้ายประกาศตามหาหมาหาย แมวหาย ฟรีใน 15 วินาที ไม่ต้องล็อกอิน เลือกธีมสีได้ 3 แบบ รองรับใบปลิว A4 ช่องฉีกเบอร์โทรและแชร์เข้า Facebook / LINE ทันที",
     images: [
       {
-        url: "https://smilepet.site/og-find.png",
-        width: 1200,
-        height: 630,
-        alt: "สร้างโปสเตอร์หมาหาย แมวหาย สัตว์เลี้ยงหาย ฟรี — SmilePet Find",
+        url: "https://smilepet.site/poster-sample-dog.png",
+        width: 1080,
+        height: 1350,
+        alt: "ตัวอย่างโปสเตอร์หมาหาย ฟรี — SmilePet Find",
+      },
+      {
+        url: "https://smilepet.site/poster-sample-cat.png",
+        width: 1080,
+        height: 1350,
+        alt: "ตัวอย่างโปสเตอร์แมวหาย ฟรี — SmilePet Find",
       },
     ],
   },
@@ -45,7 +51,7 @@ export const metadata: Metadata = {
     title: "สร้างโปสเตอร์หมาหาย แมวหาย สัตว์เลี้ยงหาย ฟรี | SmilePet Find",
     description:
       "ทำป้ายและใบปลิว A4 ฉีกเบอร์โทรตามหาหมาหาย แมวหาย ฟรีไม่ต้องล็อกอิน พร้อม QR Code สแกนแจ้งเบาะแส",
-    images: ["https://smilepet.site/og-find.png"],
+    images: ["https://smilepet.site/poster-sample-dog.png"],
   },
 };
 
@@ -56,6 +62,10 @@ const POSTER_JSON_LD = {
       "@type": "WebApplication",
       name: "เครื่องมือสร้างโปสเตอร์หมาหาย แมวหาย สัตว์เลี้ยงหาย ฟรี — SmilePet Find",
       url: "https://smilepet.site/find/poster",
+      image: [
+        "https://smilepet.site/poster-sample-dog.png",
+        "https://smilepet.site/poster-sample-cat.png",
+      ],
       applicationCategory: "UtilitiesApplication",
       operatingSystem: "All",
       isAccessibleForFree: true,

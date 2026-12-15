@@ -142,7 +142,16 @@ export function PosterBuilderClient({
   const [posterFormat, setPosterFormat] = useState<PosterFormat>("social");
   const [posterTheme, setPosterTheme] = useState<PosterTheme>("urgent");
   const [lastPosterFile, setLastPosterFile] = useState<File | null>(null);
+  const [lastPosterPreviewUrl, setLastPosterPreviewUrl] = useState<string | null>(null);
   const [previewQrUrl, setPreviewQrUrl] = useState<string>("");
+
+  useEffect(() => {
+    return () => {
+      if (lastPosterPreviewUrl) {
+        URL.revokeObjectURL(lastPosterPreviewUrl);
+      }
+    };
+  }, [lastPosterPreviewUrl]);
 
   useEffect(() => {
     let active = true;
@@ -337,6 +346,13 @@ export function PosterBuilderClient({
         theme: posterTheme,
       });
       setLastPosterFile(exportedFile);
+      if (exportedFile) {
+        const nextPreviewUrl = URL.createObjectURL(exportedFile);
+        setLastPosterPreviewUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return nextPreviewUrl;
+        });
+      }
       recordPosterDownload().catch(() => null);
 
       setShowSuccessModal(true);
@@ -517,7 +533,7 @@ export function PosterBuilderClient({
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                <PawPrint size={15} /> โปสเตอร์พบสัตว์หลง
+                <PawPrint size={15} /> โปสเตอร์ตามหาเจ้าของ
               </button>
             </div>
 
@@ -1007,18 +1023,14 @@ export function PosterBuilderClient({
                         : species === "นก"
                           ? "นกหาย"
                           : "สัตว์เลี้ยงหาย"
-                    : species === "แมว"
-                      ? "พบแมวหลง"
-                      : species === "สุนัข"
-                        ? "พบหมาหลง"
-                        : "พบสัตว์หลง"}
+                    : "ตามหาเจ้าของ"}
                 </p>
               </div>
 
               {/* Clean Rectangular Photo + Speech Bubble + Tilted Red Ribbon */}
               <div className="px-5 pt-2 pb-4">
                 <div className="relative">
-                  <div className="aspect-[4/3] w-full bg-slate-300 overflow-hidden flex items-center justify-center">
+                  <div className="aspect-[4/3] w-full bg-slate-300 overflow-hidden flex items-center justify-center relative">
                     {photoDataUrl ? (
                       <img
                         src={photoDataUrl}
@@ -1026,10 +1038,32 @@ export function PosterBuilderClient({
                         className="w-full h-full object-contain bg-slate-900/10"
                       />
                     ) : (
-                      <div className="text-center text-slate-500 space-y-1 px-4">
-                        <ImageIcon size={28} className="mx-auto opacity-60" />
-                        <p className="text-xs font-medium">ตัวอย่างรูปน้องจะแสดงตรงนี้</p>
-                      </div>
+                      <>
+                        <img
+                          src={
+                            species === "แมว"
+                              ? "/images/sample-cat-photo.jpg"
+                              : species === "สุนัข"
+                                ? "/images/sample-dog-photo.jpg"
+                                : species === "นก"
+                                  ? "/images/sample-bird-photo.jpg"
+                                  : "/images/sample-other-photo.jpg"
+                          }
+                          alt={
+                            species === "แมว"
+                              ? "ตัวอย่างรูปโปสเตอร์แมวหาย"
+                              : species === "สุนัข"
+                                ? "ตัวอย่างรูปโปสเตอร์หมาหาย"
+                                : species === "นก"
+                                  ? "ตัวอย่างรูปโปสเตอร์นกหาย"
+                                  : "ตัวอย่างรูปโปสเตอร์สัตว์เลี้ยงหาย"
+                          }
+                          className="w-full h-full object-cover opacity-90"
+                        />
+                        <span className="absolute bottom-2 left-2 px-2.5 py-1 rounded-full bg-slate-900/75 text-white text-[10px] font-semibold backdrop-blur-sm">
+                          รูปตัวอย่าง • อัปโหลดรูปจริงได้
+                        </span>
+                      </>
                     )}
                   </div>
 
@@ -1228,6 +1262,36 @@ export function PosterBuilderClient({
               )}
             </p>
 
+            {/* Sample Poster Gallery for Google Image Pack & Thumbnail */}
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <figure className="rounded-xl border border-slate-200/80 bg-slate-50 p-2 space-y-1.5">
+                <img
+                  src="/poster-sample-dog.png"
+                  width={1080}
+                  height={1350}
+                  alt="ตัวอย่างโปสเตอร์หมาหาย ฟรี พร้อมเบอร์โทรและ QR Code แจ้งเบาะแส"
+                  className="w-full h-auto rounded-lg border border-slate-200/70"
+                  loading="lazy"
+                />
+                <figcaption className="text-[11px] font-semibold text-slate-600 text-center">
+                  ตัวอย่างโปสเตอร์หมาหาย (4:5)
+                </figcaption>
+              </figure>
+              <figure className="rounded-xl border border-slate-200/80 bg-slate-50 p-2 space-y-1.5">
+                <img
+                  src="/poster-sample-cat.png"
+                  width={1080}
+                  height={1350}
+                  alt="ตัวอย่างโปสเตอร์แมวหาย ฟรี ใบปลิวตามหาแมวหายพร้อม QR Code"
+                  className="w-full h-auto rounded-lg border border-slate-200/70"
+                  loading="lazy"
+                />
+                <figcaption className="text-[11px] font-semibold text-slate-600 text-center">
+                  ตัวอย่างโปสเตอร์แมวหาย (4:5)
+                </figcaption>
+              </figure>
+            </div>
+
             {/* Structured HTML Table for AI Overview & Quick Comparison */}
             <div className="overflow-x-auto pt-1">
               <table className="w-full text-left border-collapse text-xs sm:text-sm">
@@ -1361,7 +1425,7 @@ export function PosterBuilderClient({
       {/* Post-Download Success & Map Modal */}
       {showSuccessModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-xl relative">
+          <div className="bg-white rounded-3xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-xl relative">
             <button
               type="button"
               onClick={() => setShowSuccessModal(false)}
@@ -1371,9 +1435,22 @@ export function PosterBuilderClient({
               <X size={18} />
             </button>
 
-            <div className="w-12 h-12 rounded-2xl bg-mint-100 text-mint-700 flex items-center justify-center">
-              <CheckCircle2 size={26} />
+            <div className="w-11 h-11 rounded-2xl bg-mint-100 text-mint-700 flex items-center justify-center">
+              <CheckCircle2 size={24} />
             </div>
+
+            {lastPosterPreviewUrl && (
+              <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-1.5">
+                <img
+                  src={lastPosterPreviewUrl}
+                  alt="รูปโปสเตอร์สัตว์หายที่สร้างเสร็จแล้ว"
+                  className="w-full max-h-[260px] object-contain rounded-xl mx-auto"
+                />
+                <p className="text-[11px] font-medium text-slate-500 text-center">
+                  📱 หากเปิดจาก LINE / Facebook: กดค้างที่รูปแล้วเลือก &ldquo;บันทึกรูปภาพ&rdquo; ได้เลย
+                </p>
+              </div>
+            )}
 
             {publishedPostId ? (
               <div className="space-y-3">

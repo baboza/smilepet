@@ -618,11 +618,7 @@ async function renderLostFoundPosterCanvas(
           : post.species === "นก"
             ? "นกหาย"
             : "สัตว์เลี้ยงหาย"
-      : post.species === "แมว"
-        ? "พบแมวหลง"
-        : post.species === "สุนัข"
-          ? "พบหมาหลง"
-          : "พบสัตว์หลง";
+      : "ตามหาเจ้าของ";
 
   ctx.textAlign = "center";
   ctx.fillStyle = palette.headlineColor;
