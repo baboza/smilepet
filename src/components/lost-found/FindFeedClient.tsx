@@ -355,7 +355,7 @@ export function FindFeedClient({ initialPosts }: { initialPosts: LostFoundPost[]
       {/* IG-Clean Header */}
       <header className="bg-white/95 backdrop-blur-md border-b border-slate-100 sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
-          <Link href="/" className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 min-w-0">
+          <Link href="/find" className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-mint-600 text-white flex items-center justify-center shrink-0">
               <Stethoscope size={16} />
             </div>
