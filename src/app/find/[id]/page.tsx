@@ -36,6 +36,7 @@ import {
   generateLostFoundPoster,
   findMatchingLostFoundPosts,
   formatThaiDate,
+  getPetFallbackLabel,
   type LostFoundPost,
   type LostFoundSighting,
   type MatchedLostFoundPost,
@@ -326,7 +327,7 @@ export default function LostFoundPostDetailPage({
                     )}
                   </span>
                   <h1 className="text-2xl font-extrabold text-slate-900">
-                    {post.petName || `พบ${post.species}พลัดหลง`} ({post.species})
+                    {post.petName || getPetFallbackLabel(post.type, post.species)} ({post.species})
                   </h1>
                 </div>
                 {post.reward && post.status !== "reunited" && (

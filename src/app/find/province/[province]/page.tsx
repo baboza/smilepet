@@ -6,7 +6,7 @@ import { AlertCircle, ArrowLeft, ArrowRight, Bird, Calendar, Cat, Dog, Heart, Ma
 
 import { db } from "@/lib/firebase/config";
 import { THAI_PROVINCES } from "@/lib/thaiProvinces";
-import { formatThaiDate, type LostFoundPost } from "@/lib/lostFoundUtils";
+import { formatThaiDate, getPetFallbackLabel, type LostFoundPost } from "@/lib/lostFoundUtils";
 
 export const revalidate = 3600;
 
@@ -284,7 +284,7 @@ export default async function LostFoundProvincePage({
 
                     <div className="p-4 space-y-1.5">
                       <h3 className="text-base font-bold text-slate-900 truncate">
-                        {p.petName || `${p.species}พลัดหลง`} ({p.species})
+                        {p.petName || getPetFallbackLabel(p.type, p.species)} ({p.species})
                       </h3>
                       {(p.breed || p.color) && (
                         <p className="text-xs text-slate-500 truncate">

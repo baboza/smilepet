@@ -41,6 +41,12 @@ export function formatThaiDate(dateStr?: string): string {
   });
 }
 
+/** Return a natural Thai fallback title when a post has no petName. */
+export function getPetFallbackLabel(type: "lost" | "found", species: string): string {
+  const shortSpecies = species === "สุนัข" ? "หมา" : species || "สัตว์เลี้ยง";
+  return type === "lost" ? `น้อง${shortSpecies}หาย` : `เจอน้อง${shortSpecies}`;
+}
+
 export interface PetHeroProfile {
   uid: string;
   displayName: string;

@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import type { LostFoundPost } from "@/lib/lostFoundUtils";
+import { getPetFallbackLabel, type LostFoundPost } from "@/lib/lostFoundUtils";
 
 interface LostFoundMapProps {
   mode: "picker" | "viewer";
@@ -211,7 +211,7 @@ export default function LostFoundMap({
       popupEl.innerHTML = `
         <div style="font-family:sans-serif;font-size:12px;line-height:1.4;">
           <strong style="font-size:13px;color:#0f172a;">${
-            p.petName || `พบ${p.species}พลัดหลง`
+            p.petName || getPetFallbackLabel(p.type, p.species)
           } (${p.species})</strong>
           <div style="color:#475569;margin-top:3px;">พิกัด: ${
             p.province ? `จ.${p.province} ` : ""

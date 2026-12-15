@@ -31,7 +31,7 @@ import {
   Bell,
 } from "lucide-react";
 
-import { haversineDistanceKm, type LostFoundPost } from "@/lib/lostFoundUtils";
+import { getPetFallbackLabel, haversineDistanceKm, type LostFoundPost } from "@/lib/lostFoundUtils";
 
 import {
   CMS_QUERY_KEYS,
@@ -483,7 +483,7 @@ export default function PublicHomePage() {
                           }`}
                         />
                         <h3 className="text-xs font-bold text-slate-900 truncate">
-                          {p.petName || `พบ${p.species}พลัดหลง`}
+                          {p.petName || getPetFallbackLabel(p.type, p.species)}
                         </h3>
                       </div>
                       <span

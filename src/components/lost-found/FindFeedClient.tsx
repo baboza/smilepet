@@ -68,6 +68,7 @@ import {
   haversineDistanceKm,
   findMatchingLostFoundPosts,
   formatThaiDate,
+  getPetFallbackLabel,
   type LostFoundPost,
 } from "@/lib/lostFoundUtils";
 import { THAI_PROVINCES } from "@/lib/thaiProvinces";
@@ -644,7 +645,7 @@ export function FindFeedClient({ initialPosts }: { initialPosts: LostFoundPost[]
                             />
                             <div className="min-w-0">
                               <h3 className="text-xs sm:text-sm font-bold text-slate-900 truncate leading-tight">
-                                {post.petName || `พบ${post.species}พลัดหลง`}
+                                {post.petName || getPetFallbackLabel(post.type, post.species)}
                               </h3>
                               <p className="text-[11px] text-slate-500 truncate">
                                 {post.province ? `จ.${post.province}` : "จ.มหาสารคาม"}
