@@ -87,34 +87,6 @@ export function PushAlertButton({
     setIsLoading(false);
   };
 
-  const handleTestPush = async () => {
-    const saved = getSavedPushSubscription();
-    if (!saved.token) {
-      setStatusMessage("กรุณากดเปิดรับแจ้งเตือนก่อนทดสอบครับ");
-      return;
-    }
-    setIsLoading(true);
-    setStatusMessage(null);
-    try {
-      const res = await fetch("/api/lost-found/notify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ event: "test", token: saved.token }),
-      });
-      const data = await res.json();
-      if (res.ok && data.sent > 0) {
-        setStatusMessage("ส่งแจ้งเตือนทดสอบแล้ว! เช็กที่แถบแจ้งเตือนมือถือได้เลยครับ");
-      } else {
-        setStatusMessage(
-          `ยังส่งไม่ได้: ${data.detail || data.skippedReason || data.error || "unknown"}`
-        );
-      }
-    } catch {
-      setStatusMessage("เชื่อมต่อเซิร์ฟเวอร์แจ้งเตือนไม่สำเร็จ");
-    }
-    setIsLoading(false);
-  };
-
   return (
     <>
       <button
@@ -213,24 +185,14 @@ export function PushAlertButton({
                       : "เปิดรับแจ้งเตือนสัตว์หาย"}
                 </button>
                 {isSubscribed && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={isLoading}
-                      onClick={handleTestPush}
-                      className="w-full py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-bold transition"
-                    >
-                      ทดสอบส่งแจ้งเตือนมาที่เครื่องนี้
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isLoading}
-                      onClick={handleUnsubscribe}
-                      className="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition"
-                    >
-                      ปิดการแจ้งเตือน
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={handleUnsubscribe}
+                    className="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition"
+                  >
+                    ปิดการแจ้งเตือน
+                  </button>
                 )}
               </div>
             </div>
