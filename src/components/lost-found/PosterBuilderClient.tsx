@@ -40,6 +40,7 @@ import { db, auth } from "@/lib/firebase/config";
 import { uploadImage } from "@/lib/firebase/storage";
 import { THAI_PROVINCES } from "@/lib/thaiProvinces";
 import { recordPosterDownload } from "@/lib/siteAnalytics";
+import { PwaInstallButton } from "@/components/pwa/PwaInstallButton";
 import {
   compressImageFile,
   generateLostFoundPoster,
@@ -448,12 +449,15 @@ export function PosterBuilderClient({
               </p>
             </div>
           </div>
-          <Link
-            href="/find"
-            className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#111827] hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
-          >
-            แผนที่สัตว์หาย
-          </Link>
+          <div className="flex items-center gap-2 shrink-0">
+            <PwaInstallButton />
+            <Link
+              href="/find"
+              className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#111827] hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
+            >
+              แผนที่สัตว์หาย
+            </Link>
+          </div>
         </div>
       </header>
 

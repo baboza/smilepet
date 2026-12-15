@@ -62,6 +62,7 @@ const LostFoundMap = dynamic(() => import("@/components/lost-found/LostFoundMap"
 });
 
 import { CoffeeSupportBanner } from "@/components/lost-found/CommunitySupportSection";
+import { PwaInstallButton } from "@/components/pwa/PwaInstallButton";
 import { db, auth } from "@/lib/firebase/config";
 import {
   generateLostFoundPoster,
@@ -392,6 +393,7 @@ export function FindFeedClient({ initialPosts }: { initialPosts: LostFoundPost[]
             >
               <Home size={18} />
             </Link>
+            <PwaInstallButton />
             {currentUser ? (
               <div className="inline-flex items-center gap-1.5 bg-slate-100 rounded-full pl-1 pr-2 py-1">
                 {currentUser.photoURL ? (
