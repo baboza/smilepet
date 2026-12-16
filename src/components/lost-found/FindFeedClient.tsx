@@ -673,26 +673,16 @@ export function FindFeedClient({ initialPosts }: { initialPosts: LostFoundPost[]
                           </span>
                         </div>
 
-                        {/* IG Post Photo */}
-                        <div className="relative aspect-[4/3] bg-slate-50 overflow-hidden border-y border-slate-100">
+                        {/* IG Post Photo — Full-bleed */}
+                        <div className="relative aspect-[4/5] bg-slate-100 overflow-hidden border-y border-slate-100">
                           {post.imageUrl ? (
-                            <>
-                              <img
-                                src={post.imageUrl}
-                                alt=""
-                                aria-hidden="true"
-                                loading={idx < 3 ? "eager" : "lazy"}
-                                decoding="async"
-                                className="absolute inset-0 w-full h-full object-cover blur-lg scale-110 opacity-35"
-                              />
-                              <img
-                                src={post.imageUrl}
-                                alt={post.petName || post.species}
-                                loading={idx < 3 ? "eager" : "lazy"}
-                                decoding="async"
-                                className="relative w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-300"
-                              />
-                            </>
+                            <img
+                              src={post.imageUrl}
+                              alt={post.petName || post.species}
+                              loading={idx < 3 ? "eager" : "lazy"}
+                              decoding="async"
+                              className="w-full h-full object-cover object-center group-hover:scale-[1.02] transition-transform duration-300"
+                            />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-slate-400 bg-slate-50">
                               {post.species === "แมว" ? (
