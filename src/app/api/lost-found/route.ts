@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { collection, getDocs, limit, orderBy, query } from "firebase/firestore";
 import { db } from "@/lib/firebase/config";
 
@@ -7,7 +8,7 @@ export const revalidate = 60;
 // In-memory fallback cache so even non-CDN traffic shares 1 Firestore read/min
 let cachedPosts: any[] | null = null;
 let cachedAt = 0;
-const CACHE_TTL_MS = 60 * 1000;
+const CACHE_TTL_MS = 15 * 1000;
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -38,13 +39,18 @@ export async function GET(request: Request) {
     cachedPosts = posts;
     cachedAt = now;
 
+    if (bypass) {
+      revalidatePath("/find");
+      revalidatePath("/");
+    }
+
     return NextResponse.json(
       { posts, cached: false },
       {
         headers: {
           "Cache-Control": bypass
             ? "no-store"
-            : "public, s-maxage=60, stale-while-revalidate=300",
+            : "public, s-maxage=15, stale-while-revalidate=60",
         },
       }
     );

@@ -98,7 +98,7 @@ export function FindFeedClient({ initialPosts }: { initialPosts: LostFoundPost[]
     queryKey: ["lost-found-posts"],
     queryFn: () => fetchLostFoundPosts(false),
     initialData: initialPosts,
-    staleTime: 60 * 1000,
+    staleTime: 15 * 1000,
   });
 
   const [typeFilter, setTypeFilter] = useState<"all" | "lost" | "found" | "reunited" | "mine">("all");

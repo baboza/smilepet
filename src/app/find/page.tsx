@@ -4,7 +4,7 @@ import { db } from "@/lib/firebase/config";
 import type { LostFoundPost } from "@/lib/lostFoundUtils";
 import { FindFeedClient } from "@/components/lost-found/FindFeedClient";
 
-export const revalidate = 300;
+export const revalidate = 60;
 
 async function fetchInitialPosts(): Promise<LostFoundPost[]> {
   try {
