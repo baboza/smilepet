@@ -50,6 +50,7 @@ import {
   FileText,
   Navigation,
   Map as MapIcon,
+  Sparkles,
 } from "lucide-react";
 
 const LostFoundMap = dynamic(() => import("@/components/lost-found/LostFoundMap"), {
@@ -111,6 +112,7 @@ import {
   formatThaiDate,
   generateLostFoundPoster,
   getPetHeroRank,
+  parseLostFoundText,
   type LostFoundPost,
   type LostFoundSighting,
   type LostFoundUserProfile,
@@ -231,6 +233,55 @@ export default function LostFoundAdminPage() {
   >([]);
   const [photos, setPhotos] = useState<{ file?: File; url: string }[]>([]);
   const [primaryPhotoIdx, setPrimaryPhotoIdx] = useState(0);
+  const [smartPasteOpen, setSmartPasteOpen] = useState(false);
+  const [smartPasteText, setSmartPasteText] = useState("");
+  const [smartPasteStatus, setSmartPasteStatus] = useState<string | null>(null);
+
+  const applySmartPaste = (raw: string) => {
+    const parsed = parseLostFoundText(raw);
+    const filled: string[] = [];
+    if (parsed.type) {
+      setPostType(parsed.type);
+      filled.push("ประเภท");
+    }
+    if (parsed.species) {
+      setSpecies(parsed.species);
+      filled.push("ชนิดสัตว์");
+    }
+    if (parsed.gender) {
+      setGender(parsed.gender);
+      filled.push("เพศ");
+    }
+    if (parsed.petName) {
+      setPetName(parsed.petName);
+      filled.push("ชื่อ");
+    }
+    if (parsed.province) {
+      setProvince(parsed.province);
+      filled.push("จังหวัด");
+    }
+    if (parsed.location) {
+      setLocation(parsed.location);
+      filled.push("พิกัด");
+    }
+    if (parsed.contactPhone) {
+      setContactPhone(parsed.contactPhone);
+      filled.push("เบอร์โทร");
+    }
+    if (parsed.reward) {
+      setReward(parsed.reward);
+      filled.push("สินน้ำใจ");
+    }
+    if (parsed.details) {
+      setDetails(parsed.details);
+      filled.push("รายละเอียด");
+    }
+    setSmartPasteStatus(
+      filled.length > 0
+        ? `ดึงข้อมูลอัตโนมัติแล้ว (${filled.join(", ")})`
+        : "ไม่พบข้อมูลที่ดึงได้ ลองพิมพ์เพิ่มชื่อ/จังหวัด/เบอร์โทร แล้วกดอีกครั้ง"
+    );
+  };
 
   // Stats
   const stats = useMemo(() => {
@@ -485,6 +536,8 @@ export default function LostFoundAdminPage() {
     setMapSearchResults([]);
     setPhotos([]);
     setPrimaryPhotoIdx(0);
+    setSmartPasteText("");
+    setSmartPasteStatus(null);
     setFormOpen(true);
   };
 
@@ -515,6 +568,8 @@ export default function LostFoundAdminPage() {
     );
     setPhotos(existingPhotos.map((url) => ({ url })));
     setPrimaryPhotoIdx(0);
+    setSmartPasteText("");
+    setSmartPasteStatus(null);
     setFormOpen(true);
   };
 
@@ -1589,8 +1644,55 @@ export default function LostFoundAdminPage() {
                     : "bg-white text-slate-700 border-slate-200"
                 }`}
               >
-                <PawPrint size={13} /> พบสัตว์พลัดหลง
+                <PawPrint size={13} /> ตามหาเจ้าของ
               </button>
+            </div>
+
+            {/* Smart Paste Bar */}
+            <div className="rounded-2xl border border-mint-200/80 bg-mint-50/50 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSmartPasteOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-mint-800 text-left"
+                >
+                  <Sparkles size={14} className="text-mint-600 shrink-0" />
+                  <span>วางข้อความจาก Facebook / LINE กรอกให้อัตโนมัติ</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSmartPasteOpen((v) => !v)}
+                  className="shrink-0 text-[11px] font-bold text-mint-700 hover:underline"
+                >
+                  {smartPasteOpen ? "ซ่อน" : "วางข้อความ"}
+                </button>
+              </div>
+              {smartPasteOpen && (
+                <div className="space-y-2 pt-1">
+                  <textarea
+                    rows={3}
+                    value={smartPasteText}
+                    onChange={(e) => setSmartPasteText(e.target.value)}
+                    placeholder="วางข้อความจากโพสต์ Facebook / LINE ที่นี่..."
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none focus:ring-2 focus:ring-mint-500/30"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={!smartPasteText.trim()}
+                      onClick={() => applySmartPaste(smartPasteText)}
+                      className="px-3.5 py-1.5 rounded-lg bg-mint-600 hover:bg-mint-700 disabled:opacity-50 text-white text-xs font-bold transition-colors"
+                    >
+                      ดึงข้อมูลกรอกอัตโนมัติ
+                    </button>
+                  </div>
+                  {smartPasteStatus && (
+                    <p className="text-[11px] font-medium text-mint-800 bg-white rounded-lg px-2.5 py-1.5 border border-mint-200/70">
+                      {smartPasteStatus}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1636,6 +1738,18 @@ export default function LostFoundAdminPage() {
                   placeholder="เช่น ส้มขาว มีปลอกคอสีแดง"
                   className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">เพศ</label>
+                <select
+                  value={gender}
+                  onChange={(e) => setGender(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50"
+                >
+                  <option value="ไม่ทราบ">ไม่ทราบ</option>
+                  <option value="ผู้">ผู้</option>
+                  <option value="เมีย">เมีย</option>
+                </select>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">จังหวัด</label>
