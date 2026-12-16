@@ -1,8 +1,0 @@
-<resources>
-    <style name="Theme.SmilePetFind" parent="Theme.MaterialComponents.Light.NoActionBar">
-        <item name="colorPrimary">#059669</item>
-        <item name="colorPrimaryVariant">#047857</item>
-        <item name="android:statusBarColor">#FFFFFF</item>
-        <item name="android:windowLightStatusBar">true</item>
-    </style>
-</resources>
