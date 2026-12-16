@@ -13,6 +13,16 @@ const nextConfig: NextConfig = {
         destination: "/find/:path*",
         permanent: true,
       },
+      {
+        source: "/poster",
+        destination: "/find/poster",
+        permanent: true,
+      },
+      {
+        source: "/poster/:path*",
+        destination: "/find/poster/:path*",
+        permanent: true,
+      },
     ];
   },
 };

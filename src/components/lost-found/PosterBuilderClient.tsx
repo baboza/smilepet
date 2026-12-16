@@ -45,6 +45,8 @@ import {
   compressImageFile,
   generateLostFoundPoster,
   formatThaiDate,
+  parseLostFoundText,
+  buildLostFoundShareCaption,
   type LostFoundPost,
   type PosterFormat,
   type PosterTheme,
@@ -140,6 +142,10 @@ export function PosterBuilderClient({
   const [publishedPostId, setPublishedPostId] = useState<string | null>(null);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedCaption, setCopiedCaption] = useState(false);
+  const [smartPasteOpen, setSmartPasteOpen] = useState(false);
+  const [smartPasteText, setSmartPasteText] = useState("");
+  const [smartPasteStatus, setSmartPasteStatus] = useState<string | null>(null);
   const [posterFormat, setPosterFormat] = useState<PosterFormat>("social");
   const [posterTheme, setPosterTheme] = useState<PosterTheme>("urgent");
   const [lastPosterFile, setLastPosterFile] = useState<File | null>(null);
@@ -393,6 +399,77 @@ export function PosterBuilderClient({
     }
   };
 
+  const handleCopyShareCaption = async () => {
+    const caption = buildLostFoundShareCaption({
+      type,
+      petName: petName.trim(),
+      species,
+      breed,
+      color,
+      gender,
+      province,
+      location,
+      eventDate,
+      reward,
+      contactPhone,
+      details,
+      postId: publishedPostId,
+    });
+    try {
+      await navigator.clipboard.writeText(caption);
+      setCopiedCaption(true);
+      setTimeout(() => setCopiedCaption(false), 2500);
+    } catch {
+      prompt("คัดลอกแคปชั่นสำหรับโพสต์ Facebook / LINE:", caption);
+    }
+  };
+
+  const applySmartPaste = (raw: string) => {
+    const parsed = parseLostFoundText(raw);
+    const filled: string[] = [];
+    if (parsed.type) {
+      setType(parsed.type);
+      filled.push("ประเภท");
+    }
+    if (parsed.species) {
+      setSpecies(parsed.species);
+      filled.push("ชนิดสัตว์");
+    }
+    if (parsed.gender) {
+      setGender(parsed.gender);
+      filled.push("เพศ");
+    }
+    if (parsed.petName) {
+      setPetName(parsed.petName);
+      filled.push("ชื่อ");
+    }
+    if (parsed.province) {
+      setProvince(parsed.province);
+      filled.push("จังหวัด");
+    }
+    if (parsed.location) {
+      setLocation(parsed.location);
+      filled.push("พิกัด");
+    }
+    if (parsed.contactPhone) {
+      setContactPhone(parsed.contactPhone);
+      filled.push("เบอร์โทร");
+    }
+    if (parsed.reward) {
+      setReward(parsed.reward);
+      filled.push("สินน้ำใจ");
+    }
+    if (parsed.details) {
+      setDetails(parsed.details);
+      filled.push("จุดสังเกต");
+    }
+    setSmartPasteStatus(
+      filled.length > 0
+        ? `ดึงข้อมูลอัตโนมัติแล้ว (${filled.join(", ")}) — ตรวจสอบความถูกต้องและแนบรูปได้เลยครับ`
+        : "ไม่พบข้อมูลที่ดึงได้ ลองพิมพ์เพิ่มชื่อ/จังหวัด/เบอร์โทร แล้วกดอีกครั้งครับ"
+    );
+  };
+
   const handleSharePosterFile = async () => {
     const shareTitle = `${isLost ? "ตามหาสัตว์เลี้ยงหาย" : "พบสัตว์เลี้ยงพลัดหลง"}: ${petName.trim() || species} จ.${province}`;
     const shareUrl = publishedPostId
@@ -544,6 +621,65 @@ export function PosterBuilderClient({
               >
                 <PawPrint size={15} /> โปสเตอร์ตามหาเจ้าของ
               </button>
+            </div>
+
+            {/* Smart Paste Bar (1-Click Auto-Fill from Facebook/LINE Text) */}
+            <div className="rounded-xl border border-mint-200/80 bg-mint-50/50 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSmartPasteOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-mint-800 text-left"
+                >
+                  <Sparkles size={14} className="text-mint-600 shrink-0" />
+                  <span>มีข้อความที่พิมพ์ไว้แล้ว? วางแล้วให้ระบบกรอกฟอร์มให้ใน 1 วิ</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSmartPasteOpen((v) => !v)}
+                  className="shrink-0 text-[11px] font-bold text-mint-700 hover:underline"
+                >
+                  {smartPasteOpen ? "ซ่อน" : "วางข้อความ"}
+                </button>
+              </div>
+              {smartPasteOpen && (
+                <div className="space-y-2 pt-1">
+                  <textarea
+                    rows={3}
+                    value={smartPasteText}
+                    onChange={(e) => setSmartPasteText(e.target.value)}
+                    placeholder="เช่น น้องมีตังค์ แมวส้มหายแถวตลาดต้นสน จ.มหาสารคาม มีสินน้ำใจ 2,000 บาท โทร 089-123-4567"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none focus:ring-2 focus:ring-mint-500/30"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const demo =
+                          "น้องถุงทอง หมาโกลเด้นผสม เพศผู้ ใส่ปลอกคอสีแดง หายแถวตลาดต้นสน จ.มหาสารคาม น้องขี้ตกใจ มีสินน้ำใจ 2,000 บาท โทร 089-123-4567";
+                        setSmartPasteText(demo);
+                        applySmartPaste(demo);
+                      }}
+                      className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 underline"
+                    >
+                      ลองข้อความตัวอย่าง
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!smartPasteText.trim()}
+                      onClick={() => applySmartPaste(smartPasteText)}
+                      className="px-3.5 py-1.5 rounded-lg bg-mint-600 hover:bg-mint-700 disabled:opacity-50 text-white text-xs font-bold transition-colors"
+                    >
+                      ดึงข้อมูลกรอกอัตโนมัติ
+                    </button>
+                  </div>
+                  {smartPasteStatus && (
+                    <p className="text-[11px] font-medium text-mint-800 bg-white rounded-lg px-2.5 py-1.5 border border-mint-200/70">
+                      {smartPasteStatus}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Format & Theme Selectors */}
@@ -1280,7 +1416,6 @@ export function PosterBuilderClient({
                   height={1350}
                   alt="ตัวอย่างโปสเตอร์หมาหาย ฟรี พร้อมเบอร์โทรและ QR Code แจ้งเบาะแส"
                   className="w-full h-auto rounded-lg border border-slate-200/70"
-                  loading="lazy"
                 />
                 <figcaption className="text-[11px] font-semibold text-slate-600 text-center">
                   ตัวอย่างโปสเตอร์หมาหาย (4:5)
@@ -1293,7 +1428,6 @@ export function PosterBuilderClient({
                   height={1350}
                   alt="ตัวอย่างโปสเตอร์แมวหาย ฟรี ใบปลิวตามหาแมวหายพร้อม QR Code"
                   className="w-full h-auto rounded-lg border border-slate-200/70"
-                  loading="lazy"
                 />
                 <figcaption className="text-[11px] font-semibold text-slate-600 text-center">
                   ตัวอย่างโปสเตอร์แมวหาย (4:5)
@@ -1489,6 +1623,14 @@ export function PosterBuilderClient({
                   </Link>
                   <button
                     type="button"
+                    onClick={handleCopyShareCaption}
+                    className="w-full py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Copy size={14} />
+                    {copiedCaption ? "คัดลอกแคปชั่นแล้ว!" : "คัดลอกแคปชั่นพร้อมโพสต์ FB / LINE"}
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleCopyPostLink}
                     className="w-full py-2.5 rounded-xl bg-mint-50 hover:bg-mint-100 border border-mint-200 text-mint-800 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5"
                   >
@@ -1522,6 +1664,14 @@ export function PosterBuilderClient({
                     className="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5"
                   >
                     <Share2 size={15} /> แชร์รูปโปสเตอร์เข้า LINE / Facebook ทันที
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyShareCaption}
+                    className="w-full py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Copy size={14} />
+                    {copiedCaption ? "คัดลอกแคปชั่นแล้ว!" : "คัดลอกแคปชั่นพร้อมโพสต์ FB / LINE"}
                   </button>
                   <button
                     type="button"

@@ -41,10 +41,184 @@ export function formatThaiDate(dateStr?: string): string {
   });
 }
 
+import { THAI_PROVINCES } from "@/lib/thaiProvinces";
+
 /** Return a natural Thai fallback title when a post has no petName. */
 export function getPetFallbackLabel(type: "lost" | "found", species: string): string {
   const shortSpecies = species === "สุนัข" ? "หมา" : species || "สัตว์เลี้ยง";
   return type === "lost" ? `น้อง${shortSpecies}หาย` : `เจอน้อง${shortSpecies}`;
+}
+
+export interface ParsedLostFoundText {
+  type?: "lost" | "found";
+  species?: "แมว" | "สุนัข" | "นก" | "อื่นๆ";
+  gender?: "ผู้" | "เมีย";
+  petName?: string;
+  province?: string;
+  location?: string;
+  contactPhone?: string;
+  reward?: string;
+  details?: string;
+}
+
+/**
+ * Parse natural Thai lost/found pet text (from Facebook/LINE posts) into structured form fields.
+ * Runs 100% client-side with zero API cost.
+ */
+export function parseLostFoundText(raw: string): ParsedLostFoundText {
+  const text = raw.replace(/\r/g, "").trim();
+  if (!text) return {};
+
+  const result: ParsedLostFoundText = {};
+
+  // 1. Type (found vs lost)
+  if (/(ตามหาเจ้าของ|เก็บได้|เจอ(?:น้อง|หมา|แมว|นก)?หลง|พบ(?:สัตว์|หมา|สุนัข|แมว|นก)พลัดหลง|หลงมา)/.test(text)) {
+    result.type = "found";
+  } else if (/(หาย|ตามหา|หลุดออกจากบ้าน|หนีออกจากบ้าน)/.test(text)) {
+    result.type = "lost";
+  }
+
+  // 2. Species
+  if (/(แมว|เหมียว|สกอตติช|เปอร์เซีย|วิเชียรมาศ|บริติช|เมนคูน|อเมริกันช็อตแฮร์)/.test(text)) {
+    result.species = "แมว";
+  } else if (/(หมา|สุนัข|โกลเด้น|ชิสุ|พุดเดิ้ล|ปอม|ชิวาวา|ไซบีเรียน|คอร์กี้|บีเกิ้ล|เฟรนช์|ปั๊ก|ไทยหลังอาน)/.test(text)) {
+    result.species = "สุนัข";
+  } else if (/(นก|ซันคอนัวร์|หงส์หยก|ค็อกคาเทล|ฟอพัส|เลิฟเบิร์ด)/.test(text)) {
+    result.species = "นก";
+  } else if (/(กระต่าย|ชูการ์|แฮมสเตอร์|เต่า|แกสบี้|เฟอร์เร็ต)/.test(text)) {
+    result.species = "อื่นๆ";
+  }
+
+  // 3. Gender
+  if (/(เพศผู้|ตัวผู้|\bผู้\b)/.test(text)) {
+    result.gender = "ผู้";
+  } else if (/(เพศเมีย|ตัวเมีย|\bเมีย\b)/.test(text)) {
+    result.gender = "เมีย";
+  }
+
+  // 4. Phone number (Thai 9-10 digits)
+  const phoneMatch = text.match(/(0[689]\d[-\s]?\d{3}[-\s]?\d{4}|0[2-7]\d[-\s]?\d{3}[-\s]?\d{3,4})/);
+  if (phoneMatch) {
+    const digits = phoneMatch[1].replace(/\D/g, "");
+    result.contactPhone =
+      digits.length === 10
+        ? `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`
+        : digits;
+  }
+
+  // 5. Province (check all 77 provinces + common Thai abbreviations)
+  const aliases: [RegExp, string][] = [
+    [/(กทม\.?|กรุงเทพฯ?)/, "กรุงเทพมหานคร"],
+    [/โคราช/, "นครราชสีมา"],
+    [/สารคาม/, "มหาสารคาม"],
+    [/เชียงใหม่/, "เชียงใหม่"],
+  ];
+  for (const [regex, pv] of aliases) {
+    if (regex.test(text)) {
+      result.province = pv;
+      break;
+    }
+  }
+  if (!result.province) {
+    for (const pv of THAI_PROVINCES) {
+      if (text.includes(pv)) {
+        result.province = pv;
+        break;
+      }
+    }
+  }
+
+  // 6. Reward
+  const rewardMatch = text.match(/(?:มี)?(?:สินน้ำใจ|รางวัล(?:นำส่ง)?)\s*[:\-]?\s*([0-9,]+\s*(?:บาท|บ\.?)?)/);
+  if (rewardMatch && rewardMatch[1]?.trim()) {
+    const val = rewardMatch[1].trim();
+    result.reward = /บาท|บ\.?/.test(val) ? val : `${val} บาท`;
+  } else if (/มีสินน้ำใจ/.test(text)) {
+    result.reward = "มีสินน้ำใจให้";
+  }
+
+  // 7. Pet name
+  const nameMatch = text.match(/(?:น้องชื่อ|ชื่อน้อง|ชื่อ)\s*[:\-]?\s*([ก-๙a-zA-Z0-9]{1,20})/);
+  if (nameMatch?.[1]) {
+    result.petName = nameMatch[1].trim();
+  } else {
+    const prefixName = text.match(/น้อง([ก-๙a-zA-Z]{2,15})(?=\s|$|หาย|หลุด|แมว|หมา|สุนัข|นก)/);
+    if (prefixName?.[1] && !/^(หมา|แมว|สุนัข|นก|ขี้ตกใจ|กลัว)$/.test(prefixName[1])) {
+      result.petName = prefixName[1].trim();
+    }
+  }
+
+  // 8. Location
+  const locMatch = text.match(
+    /(?:พิกัด(?:ล่าสุด)?|บริเวณ|แถว(?:ๆ)?|สถานที่(?:หาย|พบ)?|หาย(?:ที่|แถว|บริเวณ)|พบ(?:ที่|แถว|บริเวณ)|ซอย|หมู่บ้าน|ตลาด|หน้า)\s*[:\-]?\s*([^\n,]{4,65})/
+  );
+  if (locMatch?.[1]) {
+    result.location = locMatch[1]
+      .replace(/(0[689]\d[-\s]?\d{3}[-\s]?\d{4}|โทร.*|ติดต่อ.*|มีสินน้ำใจ.*)$/i, "")
+      .trim();
+  }
+
+  // 9. Details fallback (compact single-line summary excluding phone)
+  const cleanDetails = text
+    .replace(/\s+/g, " ")
+    .replace(/(0[689]\d[-\s]?\d{3}[-\s]?\d{4})/g, "")
+    .trim();
+  if (cleanDetails) {
+    result.details = cleanDetails.slice(0, 140);
+  }
+
+  return result;
+}
+
+/** Build a ready-to-paste Thai caption for Facebook groups / LINE. */
+export function buildLostFoundShareCaption(params: {
+  type: "lost" | "found";
+  petName?: string;
+  species: string;
+  breed?: string;
+  color?: string;
+  gender?: string;
+  province: string;
+  location: string;
+  eventDate?: string;
+  reward?: string;
+  contactPhone: string;
+  details?: string;
+  postId?: string | null;
+}): string {
+  const shortSpecies = params.species === "สุนัข" ? "หมา" : params.species || "สัตว์เลี้ยง";
+  const header =
+    params.type === "lost"
+      ? `🚨 ประกาศ${shortSpecies}หาย จ.${params.province}${params.petName ? ` — น้อง${params.petName}` : ""}`
+      : `🐾 ตามหาเจ้าของ (เจอ${shortSpecies}) จ.${params.province}`;
+
+  const lines = [header];
+  const traits = [
+    params.species,
+    params.breed?.trim(),
+    params.color?.trim() ? `สี${params.color.trim()}` : "",
+    params.gender && params.gender !== "ไม่ทราบ" ? `เพศ${params.gender}` : "",
+  ].filter(Boolean);
+  if (traits.length) lines.push(`• ลักษณะ: ${traits.join(" / ")}`);
+  if (params.location.trim()) {
+    lines.push(`• พิกัดล่าสุด: ${params.location.trim()} จ.${params.province}`);
+  }
+  if (params.eventDate) {
+    lines.push(`• วันที่: ${formatThaiDate(params.eventDate)}`);
+  }
+  if (params.details?.trim()) {
+    lines.push(`• จุดสังเกต: ${params.details.trim()}`);
+  }
+  if (params.type === "lost" && params.reward?.trim()) {
+    lines.push(`• สินน้ำใจ: ${params.reward.trim()}`);
+  }
+  lines.push(`📞 ติดต่อ: ${params.contactPhone.trim()}`);
+  lines.push(
+    `📍 ดูพิกัดแผนที่ / แจ้งเบาะแส: ${
+      params.postId ? `https://smilepet.site/find/${params.postId}` : "https://smilepet.site/find"
+    }`
+  );
+  return lines.join("\n");
 }
 
 export interface PetHeroProfile {
